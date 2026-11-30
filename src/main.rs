@@ -1,0 +1,95 @@
+mod build;
+mod dates;
+mod html;
+mod markdown;
+mod neocities;
+mod paths;
+mod rss;
+
+use std::fs;
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+
+fn main() {
+    if let Err(e) = run() {
+        println!("ERROR: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+
+    if has("--upload-config") {
+        return neocities::setup();
+    }
+
+    let upload = has("--upload");
+
+    // --recent or --recent=N
+    let recent_only = args
+        .iter()
+        .any(|a| a == "--recent" || a.starts_with("--recent="));
+    // Two posts by default, so the newest post keeps a working "Anterior" link.
+    let mut recent_count = 2usize;
+    if let Some(arg) = args.iter().find(|a| a.starts_with("--recent=")) {
+        let value = &arg["--recent=".len()..];
+        match value.parse::<usize>() {
+            Ok(n) if n > 0 => recent_count = n,
+            _ => println!("WARNING: Invalid --recent value '{value}', defaulting to 2."),
+        }
+    }
+
+    let Some(source_arg) = args.iter().find(|a| !a.starts_with("--")) else {
+        println!("Oops! Please provide a path to your cubata source.");
+        println!("       cubata --upload-config");
+        return Ok(());
+    };
+
+    let source: PathBuf = fs::canonicalize(source_arg)
+        .with_context(|| format!("the provided path '{source_arg}' is invalid"))?;
+    if !source.is_dir() {
+        println!("Oops! The provided path is invalid or not a directory.");
+        return Ok(());
+    }
+
+    println!("Going to work on: '{}'!", source.display());
+
+    let opts = build::Options {
+        source,
+        recent_count,
+        include_index: !has("--no-index"),
+        include_archive: !has("--no-archive"),
+        include_about: !has("--no-about"),
+        include_rss: !has("--no-rss"),
+    };
+
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(build_once(&opts, upload, recent_only))
+}
+
+async fn build_once(opts: &build::Options, upload: bool, recent_only: bool) -> Result<()> {
+    if upload && !neocities::has_api_key() {
+        println!("WARNING: No Neocities API key configured. Use --upload-config to set it up.");
+        return Ok(());
+    }
+
+    let output = build::process_zone(opts)?;
+
+    if upload {
+        neocities::upload_build(&output, recent_only).await;
+    } else {
+        println!(
+            "\nTo automatically upload to Neocities, use: cubata {} --upload",
+            opts.source.display()
+        );
+        println!("To upload only the newest post(s) + their images (plus index/archive/about/RSS), add: --recent[=N] (default 2)");
+        println!(
+            "  (add --no-index, --no-archive, --no-about, and/or --no-rss to leave those out)"
+        );
+        println!("To configure your API key, use: cubata --upload-config");
+    }
+    Ok(())
+}

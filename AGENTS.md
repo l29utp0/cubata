@@ -1,0 +1,127 @@
+# AGENTS.md
+
+Guidance for agents (and humans) working in this repository.
+
+## What this is
+
+`cubata` is a static site generator for Neocities. It reads a source cubata
+directory, renders Markdown/HTML into a complete static site, and can optionally
+upload the result to Neocities.
+
+Existing behaviour is deliberate: method names, output naming and stdout wording
+are part of the contract. Change them only for an explicit bug fix, and prefer
+matching the surrounding style over rewriting a module.
+
+## Commands
+
+```sh
+cargo build            # compile
+cargo clippy           # lint
+cargo test             # run tests
+cargo run -- /path/to/cubata                  # build only
+cargo run -- /path/to/cubata --upload         # build + upload everything
+cargo run -- /path/to/cubata --upload --recent=2 
+cargo run -- --upload-config                  # store Neocities API key
+```
+
+CLI flags: `--upload`, `--recent[=N]` (default `2`), `--no-index`,
+`--no-archive`, `--no-about`, `--no-rss`.
+
+Tests are in-module `#[cfg(test)]` unit tests plus end-to-end build tests in
+`src/build.rs`; run them with `cargo test`. There is **no CI**. For changes that
+affect generated markup, also build a sample cubata directory and inspect the
+`*-built` output.
+
+## Module map
+
+| File | Responsibility |
+| --- | --- |
+| `src/main.rs` | CLI parsing, Tokio runtime, `build_once` |
+| `src/build.rs` | Orchestration: walk the cubata, assemble pages, write output |
+| `src/html.rs` | HTML manipulation (`lol_html` streaming + `scraper` queries) |
+| `src/markdown.rs` | Markdown → HTML via `comrak` (+ relative-link rewrite) |
+| `src/dates.rs` | pt-PT page dates and RFC 822 feed dates |
+| `src/paths.rs` | Filename constants, naming helpers, relative-path rewriting |
+| `src/rss.rs` | RSS `<item>` generation |
+| `src/neocities.rs` | Neocities client, upload glue, API-key config |
+
+## Cubata input format
+
+A source cubata **must** contain:
+
+- `index.*` — mandatory landing page
+- `header.*` and `footer.*` — mandatory header and footer files
+- `style/style.css` — mandatory stylesheet
+
+Optional: `images/` (including `favicon.ico` or `favicon.png`), `posts/`.
+
+Rules:
+
+- Supported extensions, for pages, headers, and footers: `.htm`, `.html`,
+  `.htmls`, `.md`, `.txt`.
+- Files starting with `.` are hidden and skipped.
+- Posts live in `posts/` and follow `dd-MM-yyyy-<name>` (zero-padded,
+  `dd-MM-yyyy` prefix = first 10 chars, then `-` or `_`, then the name).
+  Posts with an invalid date or missing separator are skipped with a warning.
+  Subdirectories are allowed and their output is flattened into `posts/`.
+- `images/` and `style/` are copied **flat** (not recursively) into the build.
+- Output is written to a sibling directory named after the source directory,
+  with a `-built` suffix.
+
+## Output and path rules
+
+- Root-level pages → `<stem>.html` at the build root.
+- Nested pages (e.g. in `posts/`) → `posts/<stem>.html`. Duplicate output
+  filenames (compared case-insensitively) are skipped with a warning instead
+  of silently overwriting.
+- `paths::extract_post_filename` truncates the filename at the first `_`.
+- Relative URLs differ by depth: `paths::replace_relative_paths` converts
+  `"../` ↔ `"./` for root vs nested pages.
+- Markdown links `(./x)` / `(../x)` become `(/x.html)` via
+  `markdown::rewrite_relative_links`.
+
+## Custom header/footer tags
+
+These are scanned out of `header`/`footer` and stripped from the emitted markup:
+
+- `<rss-title>`, `<rss-description>`, `<rss-link>`, `<rss-language>`,
+  `<rss-ttl>` — feed metadata; a feed is only produced when title,
+  description and link are all present.
+
+- `<style>` — a bare filename in the text names a custom stylesheet
+  (`style/<name>.css`), replacing the page's stylesheet `<link>`. Other
+  `<style>` blocks are left untouched.
+
+Page-level tags handled by `html::finalize_page`:
+
+- `<rss>` — removed from every page when the feed was not generated.
+- `<archive count="N" more="...">` — replaced by a `#postlistdiv` list;
+  grouped by year when the page's filename base is `archive`.
+
+## Conventions
+
+- Top-level flows return `anyhow::Result`; per-file failures are printed and
+  the build continues.
+- stdout messages are user-facing UX. Keep the `SUCCESS:` / `WARNING:` /
+  `ERROR:` phrasing stable — scripts and users rely on it.
+- Config structs use PascalCase JSON keys via `#[serde(rename = "...")]`.
+  Existing config files on disk must keep loading, so never rename these keys
+  without an `alias`.
+- Compile regexes once with `OnceLock`.
+- `comrak`'s `render.unsafe_` must stay `true` — raw HTML (e.g. custom tags)
+  must pass through.
+- If `lol_html` rewriting fails, the original HTML is returned unchanged.
+- Comments like `/// BuildPageHtml` above a function mark behaviour that is
+  relied upon; treat them as spec, not decoration.
+
+## Gotchas
+
+- `comrak` option field names shift between releases — check the installed
+  version when editing `src/markdown.rs`.
+- The favicon `<link>` is only emitted when `images/favicon.ico` or
+  `images/favicon.png` exists, and points at the file that is there.
+- Page dates use Portuguese month names; RSS dates use English RFC 822 names
+  and a `+0000` suffix.
+- `reqwest` uses `rustls-tls` (no OpenSSL); keep `default-features = false`.
+- Markdown is rendered with raw HTML enabled, so `<archive>` and the custom
+  tags survive the Markdown pass and are only handled later, in `html.rs`.

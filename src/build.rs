@@ -1,0 +1,1071 @@
+use std::collections::VecDeque;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use anyhow::{anyhow, bail, Context, Result};
+use chrono::NaiveDate;
+use regex::Regex;
+
+use crate::html;
+use crate::markdown;
+use crate::paths::{
+    self, extract_post_filename, extract_title, replace_relative_paths, FAVICON_ICO, FAVICON_PNG,
+    FOOTER_FILENAME, HEADER_FILENAME, IMAGES_FOLDER, INDEX_FILENAME, POSTS_FOLDER, RSS_FEED_FILE,
+    STYLE_FILENAME, STYLE_FOLDER,
+};
+use crate::rss;
+
+pub struct Options {
+    pub source: PathBuf,
+    pub recent_count: usize,
+    pub include_index: bool,
+    pub include_archive: bool,
+    pub include_about: bool,
+    pub include_rss: bool,
+}
+
+pub struct BuildOutput {
+    pub build_dir: PathBuf,
+    pub recent_uploads: Vec<String>,
+}
+
+#[derive(Clone)]
+pub struct Post {
+    /// output filename inside posts/, e.g. "03-10-2025.html"
+    pub archive: String,
+    pub title: String,
+    pub date: NaiveDate,
+}
+
+/// A page that passed validation, waiting for every post to be vetted before
+/// `<archive>`, navigation, and the feed are generated.
+struct Draft {
+    stem: String,
+    title: String,
+    date: Option<NaiveDate>,
+    content: String,
+    is_root: bool,
+    output: String,
+}
+
+struct Zone<'a> {
+    opts: &'a Options,
+    header: String,
+    footer: String,
+    favicon: Option<&'static str>,
+    custom_stylesheet: Option<String>,
+    posts: Vec<Post>,
+    built: Vec<(Post, PathBuf)>,
+    drafts: Vec<Draft>,
+    pages: Vec<(String, String)>,
+    rss: String,
+    rss_website_link: String,
+}
+
+pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
+    let mut zone = Zone {
+        opts,
+        header: String::new(),
+        footer: String::new(),
+        favicon: None,
+        custom_stylesheet: None,
+        posts: Vec::new(),
+        built: Vec::new(),
+        drafts: Vec::new(),
+        pages: Vec::new(),
+        rss: String::new(),
+        rss_website_link: String::new(),
+    };
+
+    let mut queue: VecDeque<PathBuf> = VecDeque::new();
+    queue.push_back(opts.source.clone());
+
+    let mut visited: Vec<PathBuf> = Vec::new();
+
+    while let Some(dir) = queue.pop_front() {
+        let canonical = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+        if visited.contains(&canonical) {
+            continue;
+        }
+        visited.push(canonical);
+
+        let files = list_files(&dir)?;
+        let is_root = dir == opts.source;
+
+        if is_root {
+            if files.is_empty() {
+                bail!("There are no files in your source directory!");
+            }
+            zone.load_site_chrome(&files)?;
+        }
+
+        if dir == opts.source.join(IMAGES_FOLDER) || dir == opts.source.join(STYLE_FOLDER) {
+            continue;
+        }
+
+        zone.process_files(&dir, &files);
+
+        for subdir in list_dirs(&dir)? {
+            queue.push_back(subdir);
+        }
+    }
+
+    zone.finish_pages();
+
+    let feed = if zone.rss.is_empty() {
+        String::new()
+    } else {
+        rss::build_feed(&zone.rss, &zone.posts, &zone.pages, &zone.rss_website_link)
+    };
+
+    let recent_uploads = zone.recent_uploads();
+    let build_dir = write_output(opts, &zone.pages, &feed)?;
+
+    Ok(BuildOutput {
+        build_dir,
+        recent_uploads,
+    })
+}
+
+impl<'a> Zone<'a> {
+    /// ValidateAndProcessRootDirectory + ProcessHeaderAndFooter
+    fn load_site_chrome(&mut self, files: &[PathBuf]) -> Result<()> {
+        if !paths::file_exists(files, INDEX_FILENAME) {
+            bail!("You don't have an index file in your top directory, this is a required file!");
+        }
+
+        let images_dir = self.opts.source.join(IMAGES_FOLDER);
+        self.favicon = if images_dir.join(FAVICON_PNG).is_file() {
+            Some(FAVICON_PNG)
+        } else if images_dir.join(FAVICON_ICO).is_file() {
+            Some(FAVICON_ICO)
+        } else {
+            None
+        };
+        if self.favicon.is_none() {
+            println!(
+                "WARNING: There's no favicon in your images folder; site will be built without one."
+            );
+        }
+
+        let style_dir = self.opts.source.join(STYLE_FOLDER);
+        if !style_dir.is_dir() {
+            bail!("You must have a style folder containing a style.css file.");
+        }
+        if !style_dir.join(STYLE_FILENAME).is_file() {
+            bail!("You need to have a style.css file in your style folder.");
+        }
+
+        for file in files {
+            let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let tag = stem.to_ascii_lowercase();
+            if tag != HEADER_FILENAME && tag != FOOTER_FILENAME {
+                continue;
+            }
+
+            let content = load_file_content(file, false);
+            if content.trim().is_empty() {
+                bail!("'{}' is empty, this is a required file.", file.display());
+            }
+
+            let chrome = html::process_chrome(&content);
+
+            if let Some(head) = html::rss_head(&chrome.scan) {
+                self.rss = head;
+                self.rss_website_link = chrome.scan.rss_link.clone().unwrap_or_default();
+            } else if chrome.scan.rss_title.is_some()
+                || chrome.scan.rss_description.is_some()
+                || chrome.scan.rss_link.is_some()
+            {
+                println!(
+                    "WARNING: '{}' has incomplete RSS metadata; a feed needs <rss-title>, <rss-description> and <rss-link>.",
+                    file.display()
+                );
+            }
+
+            if let Some(style) = chrome.scan.custom_style.clone() {
+                if tag == HEADER_FILENAME || self.custom_stylesheet.is_none() {
+                    self.custom_stylesheet = Some(style);
+                }
+            }
+
+            let wrapped = format!("<{tag} id=\"{tag}\">\n{}</{tag}>\n", chrome.html);
+            if tag == HEADER_FILENAME {
+                self.header = wrapped;
+            } else {
+                self.footer = wrapped;
+            }
+            println!("Processed file: '{}'.", file.display());
+        }
+
+        if self.header.trim().is_empty() {
+            bail!("There's no header file in your top directory, this is a required file!");
+        }
+        if self.footer.trim().is_empty() {
+            bail!("There's no footer file in your top directory, this is a required file!");
+        }
+
+        Ok(())
+    }
+
+    fn process_files(&mut self, dir: &Path, files: &[PathBuf]) {
+        let is_root = dir == self.opts.source;
+        for file in files {
+            if let Err(e) = self.process_file(file, is_root) {
+                println!("ERROR processing file '{}': {e:#}", file.display());
+            }
+        }
+    }
+
+    fn process_file(&mut self, file: &Path, is_root: bool) -> Result<()> {
+        let stem = file
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| anyhow!("unsupported filename"))?;
+
+        let tag = stem.to_ascii_lowercase();
+        if tag == HEADER_FILENAME || tag == FOOTER_FILENAME {
+            return Ok(());
+        }
+
+        // Title
+        let name_no_date: String = if is_root || stem.chars().count() <= 10 {
+            stem.to_string()
+        } else {
+            stem.chars().skip(11).collect()
+        };
+        let title = extract_title(&name_no_date);
+        if !is_root && title.trim().is_empty() {
+            println!(
+                "WARNING: '{}' filename has no title, post will not be built!",
+                file.display()
+            );
+            return Ok(());
+        }
+
+        // Date
+        let post_date: Option<NaiveDate> = if stem.chars().count() > 10 {
+            crate::dates::parse_prefix(stem)
+        } else {
+            None
+        };
+        if post_date.is_none() && !is_root {
+            println!(
+                "WARNING: '{}' has no date or an invalid date prepending the filename, post will not be built! Make sure your date is formatted as dd-MM-yyyy, tailing with a dash!",
+                file.display()
+            );
+            return Ok(());
+        }
+        if !is_root && !matches!(stem.chars().nth(10), Some('-') | Some('_')) {
+            println!(
+                "WARNING: '{}' needs '-' or '_' after the date prefix, post will not be built!",
+                file.display()
+            );
+            return Ok(());
+        }
+
+        if !paths::is_valid_file_type(file) {
+            println!(
+                "WARNING: '{}' is either not a supported filetype or an image that should go in your images folder, will not be built.",
+                file.display()
+            );
+            return Ok(());
+        }
+
+        let content = load_file_content(file, true);
+        if content.trim().is_empty() {
+            println!("WARNING: '{}' is empty, will not be built.", file.display());
+            return Ok(());
+        }
+
+        let output_name = if is_root {
+            extract_post_filename(stem)
+        } else {
+            format!("{POSTS_FOLDER}/{}", extract_post_filename(stem))
+        };
+        if self
+            .drafts
+            .iter()
+            .any(|draft| draft.output.eq_ignore_ascii_case(&output_name))
+        {
+            println!(
+                "WARNING: '{}' maps to '{}', which is already in use; skipping it.",
+                file.display(),
+                output_name
+            );
+            return Ok(());
+        }
+
+        if !is_root {
+            if let Some(date) = post_date {
+                self.built.push((
+                    Post {
+                        archive: extract_post_filename(stem),
+                        title: title.clone(),
+                        date,
+                    },
+                    file.to_path_buf(),
+                ));
+            }
+        }
+
+        self.drafts.push(Draft {
+            stem: stem.to_string(),
+            title,
+            date: post_date,
+            content,
+            is_root,
+            output: output_name,
+        });
+
+        println!("Processed file: '{}'.", file.display());
+        Ok(())
+    }
+
+    /// Assemble pages once every post has been vetted, so `<archive>`, prev/next
+    /// nav, and the feed only reference pages that actually exist.
+    fn finish_pages(&mut self) {
+        let mut built = std::mem::take(&mut self.built);
+        built.sort_by(|a, b| {
+            b.0.date
+                .cmp(&a.0.date)
+                .then_with(|| depth(&a.1).cmp(&depth(&b.1)))
+                .then_with(|| a.1.cmp(&b.1))
+        });
+        self.posts = built.into_iter().map(|(post, _)| post).collect();
+
+        let drafts = std::mem::take(&mut self.drafts);
+        let mut pages = Vec::with_capacity(drafts.len());
+        for draft in drafts {
+            let page = self.build_page(
+                &draft.stem,
+                &draft.title,
+                draft.date,
+                &draft.content,
+                draft.is_root,
+            );
+            pages.push((draft.output, page));
+        }
+        self.pages = pages;
+    }
+
+    /// BuildPageHtml
+    fn build_page(
+        &self,
+        stem: &str,
+        title: &str,
+        date: Option<NaiveDate>,
+        content: &str,
+        is_root: bool,
+    ) -> String {
+        let prefix = if is_root { "./" } else { "../" };
+
+        let mut page = String::new();
+        page.push_str("<!DOCTYPE html>\n<html>\n<head>\n");
+        page.push_str("<title>");
+        page.push_str(&rss::escape_xml(title));
+        page.push_str("</title>\n");
+        if let Some(favicon) = self.favicon {
+            let mime = if favicon.ends_with(".png") {
+                "image/png"
+            } else {
+                "image/x-icon"
+            };
+            page.push_str(&format!(
+                "<link rel=\"icon\" href=\"{prefix}images/{favicon}\" type=\"{mime}\"/>\n"
+            ));
+        }
+        page.push_str(
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n",
+        );
+        page.push_str("<meta charset=\"UTF-8\">\n");
+        page.push_str(&format!(
+            "<link href=\"{prefix}style/{STYLE_FILENAME}\" rel=\"stylesheet\" type=\"text/css\" media=\"all\">\n"
+        ));
+        page.push_str("</head>\n<body>\n");
+        page.push_str("<div id=\"container\">\n");
+        page.push_str(&replace_relative_paths(&self.header, is_root));
+        page.push_str("<article id=\"content\">\n");
+
+        if !is_root && !stem.contains("_None") {
+            page.push_str(&format!("<h1>{}</h1>\n", rss::escape_xml(title)));
+            if let Some(date) = date {
+                page.push_str(&format!("<h4>{}</h4>\n", crate::dates::display(date)));
+            }
+        }
+
+        page.push_str(&replace_relative_paths(content, is_root));
+
+        if !is_root {
+            page.push_str(&self.post_navigation(stem));
+        }
+
+        page.push_str("</article>\n");
+        page.push_str(&replace_relative_paths(&self.footer, is_root));
+        page.push_str("</div>\n</body>\n</html>");
+
+        let archive_base = stem.split('_').next().unwrap_or(stem);
+        let show_years = archive_base.eq_ignore_ascii_case("archive");
+
+        html::finalize_page(
+            &page,
+            &self.posts,
+            is_root,
+            self.rss.is_empty(),
+            show_years,
+            self.custom_stylesheet.as_deref(),
+        )
+    }
+
+    /// BuildPostNavigation. Looks the post up by output filename instead of title
+    /// (the original used postTitles.IndexOf(title), which mismatches on duplicate titles).
+    fn post_navigation(&self, stem: &str) -> String {
+        let archive = extract_post_filename(stem);
+        let Some(index) = self.posts.iter().position(|p| p.archive == archive) else {
+            return String::new();
+        };
+
+        let mut nav = String::from("<nav id=\"nextprev\">");
+
+        if index + 1 < self.posts.len() {
+            nav.push_str(&format!(
+                "<a href=\"./{}\">« Anterior</a> | ",
+                rss::escape_xml(&self.posts[index + 1].archive)
+            ));
+        }
+
+        nav.push_str("<a href=\"../index.html\">Início</a>");
+
+        if index > 0 {
+            nav.push_str(&format!(
+                " | <a href=\"./{}\">Próximo »</a>",
+                rss::escape_xml(&self.posts[index - 1].archive)
+            ));
+        }
+
+        nav.push_str("</nav>\n");
+        nav
+    }
+
+    /// The --recent upload set from ProcessZone's tail.
+    fn recent_uploads(&self) -> Vec<String> {
+        let mut files: Vec<String> = Vec::new();
+        let mut images: Vec<String> = Vec::new();
+
+        for post in self.posts.iter().take(self.opts.recent_count) {
+            let rel = format!("{POSTS_FOLDER}/{}", post.archive);
+            files.push(rel.clone());
+
+            if let Some((_, page)) = self.pages.iter().find(|(name, _)| *name == rel) {
+                for image in extract_image_references(page) {
+                    if !images
+                        .iter()
+                        .any(|known| known.eq_ignore_ascii_case(&image))
+                    {
+                        images.push(image);
+                    }
+                }
+            }
+        }
+
+        files.extend(images);
+
+        if self.opts.include_index {
+            if let Some(out) = built_page(&self.pages, INDEX_FILENAME) {
+                files.push(out);
+            }
+        }
+        if self.opts.include_archive {
+            if let Some(out) = built_page(&self.pages, "archive") {
+                files.push(out);
+            }
+        }
+        if self.opts.include_about {
+            if let Some(out) = built_page(&self.pages, "about") {
+                files.push(out);
+            }
+        }
+        if self.opts.include_rss && !self.rss.is_empty() {
+            files.push(RSS_FEED_FILE.to_string());
+        }
+
+        files
+    }
+}
+
+fn built_page(pages: &[(String, String)], name: &str) -> Option<String> {
+    let candidate = extract_post_filename(name);
+    if pages.iter().any(|(filename, _)| *filename == candidate) {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
+/// ExtractImageReferences
+fn extract_image_references(html: &str) -> Vec<String> {
+    static IMAGE_RE: OnceLock<Regex> = OnceLock::new();
+    let re = IMAGE_RE.get_or_init(|| {
+        Regex::new(r"(?i)images/([\w\-\.]+\.(?:png|jpe?g|gif|svg|webp|ico))").unwrap()
+    });
+
+    let mut found: Vec<String> = Vec::new();
+    for caps in re.captures_iter(html) {
+        let rel = format!("{IMAGES_FOLDER}/{}", &caps[1]);
+        if !found.iter().any(|known| known.eq_ignore_ascii_case(&rel)) {
+            found.push(rel);
+        }
+    }
+    found
+}
+
+/// LoadFileContent
+fn load_file_content(path: &Path, warn_missing_content: bool) -> String {
+    let ext = paths::extension_of(path);
+
+    let result: Result<String> = (|| match ext.as_str() {
+        ".htm" | ".html" | ".htmls" => {
+            let raw =
+                fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+            Ok(html::strip_content_indent(&raw, warn_missing_content))
+        }
+        ".md" | ".txt" => {
+            let source =
+                fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+            Ok(markdown::render(&markdown::rewrite_relative_links(&source)))
+        }
+        _ => Ok(String::new()),
+    })();
+
+    result.unwrap_or_else(|e: anyhow::Error| {
+        println!(
+            "ERROR: could not load file content from '{}': {e}",
+            path.display()
+        );
+        String::new()
+    })
+}
+
+/// WriteOutput
+fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Result<PathBuf> {
+    let source = &opts.source;
+    let zone_name = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| anyhow!("cannot determine cubata name from '{}'", source.display()))?;
+    let parent = source
+        .parent()
+        .ok_or_else(|| anyhow!("cannot determine parent of '{}'", source.display()))?;
+
+    let build_dir = parent.join(format!("{zone_name}-built"));
+    println!("Output directory: {}", build_dir.display());
+    fs::create_dir_all(&build_dir)?;
+
+    copy_flat(&source.join(IMAGES_FOLDER), &build_dir.join(IMAGES_FOLDER))?;
+    copy_flat(&source.join(STYLE_FOLDER), &build_dir.join(STYLE_FOLDER))?;
+
+    fs::create_dir_all(build_dir.join(POSTS_FOLDER))?;
+    for (filename, html) in pages {
+        let target = build_dir.join(filename);
+        if let Some(dir) = target.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs::write(&target, html).with_context(|| format!("writing {}", target.display()))?;
+    }
+
+    if !feed.is_empty() {
+        fs::write(
+            build_dir.join(RSS_FEED_FILE),
+            format!("{feed}</channel>\n</rss>"),
+        )?;
+    }
+
+    println!(
+        "SUCCESS: Your cubata has been built to: '{}'.",
+        build_dir.display()
+    );
+    Ok(build_dir)
+}
+
+fn copy_flat(from: &Path, to: &Path) -> Result<()> {
+    if !from.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let path = entry?.path();
+        if !path.is_file() || is_hidden(&path) {
+            continue;
+        }
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        fs::copy(&path, to.join(name)).with_context(|| format!("copying {}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn list_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let path = entry?.path();
+        if !path.is_file() || is_hidden(&path) {
+            continue;
+        }
+        files.push(path);
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn list_dirs(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut dirs = Vec::new();
+    for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let path = entry?.path();
+        if !path.is_dir() || is_hidden(&path) {
+            continue;
+        }
+        dirs.push(path);
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+fn depth(path: &Path) -> usize {
+    path.components().count()
+}
+
+fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .map(|n| n.to_string_lossy().starts_with('.'))
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// A throwaway `<root>/site` cubata; dropping it removes the whole root.
+    struct TempSite {
+        root: PathBuf,
+    }
+
+    impl TempSite {
+        fn new(tag: &str) -> Self {
+            static COUNTER: AtomicUsize = AtomicUsize::new(0);
+            let root = std::env::temp_dir().join(format!(
+                "cubata-test-{}-{}-{}",
+                std::process::id(),
+                tag,
+                COUNTER.fetch_add(1, Ordering::SeqCst)
+            ));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(root.join("site")).unwrap();
+            TempSite { root }
+        }
+
+        fn source(&self) -> PathBuf {
+            self.root.join("site")
+        }
+
+        fn build_dir(&self) -> PathBuf {
+            self.root.join("site-built")
+        }
+
+        fn write(&self, rel: &str, content: &str) {
+            let path = self.source().join(rel);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+
+        fn read_built(&self, rel: &str) -> String {
+            fs::read_to_string(self.build_dir().join(rel)).unwrap()
+        }
+    }
+
+    impl Drop for TempSite {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn options(source: PathBuf) -> Options {
+        Options {
+            source,
+            recent_count: 2,
+            include_index: true,
+            include_archive: true,
+            include_about: true,
+            include_rss: true,
+        }
+    }
+
+    fn run(site: &TempSite) -> BuildOutput {
+        process_zone(&options(site.source())).unwrap()
+    }
+
+    fn minimal_site(tag: &str) -> TempSite {
+        let site = TempSite::new(tag);
+        site.write("index.md", "Welcome.\n");
+        site.write(
+            "header.md",
+            "<nav id=\"site-nav\"><a href=\"./index.html\">Home</a></nav>\n",
+        );
+        site.write(
+            "footer.md",
+            "<rss-title>Test Site</rss-title>\n\
+             <rss-description>Notes</rss-description>\n\
+             <rss-link>https://example.com/</rss-link>\n",
+        );
+        site.write("style/style.css", "body { margin: 0; }\n");
+        site
+    }
+
+    #[test]
+    fn builds_a_minimal_site() {
+        let site = minimal_site("minimal");
+        let out = run(&site);
+
+        assert_eq!(out.build_dir, site.build_dir());
+        assert!(site.build_dir().join("index.html").is_file());
+        assert!(site.build_dir().join("style/style.css").is_file());
+        assert!(site.build_dir().join("feed.xml").is_file());
+
+        let index = site.read_built("index.html");
+        assert!(index.contains("<title>Index</title>"));
+        assert!(index.contains("<p>Welcome.</p>"));
+        assert!(index.contains("href=\"./index.html\""));
+        assert!(!index.contains("rss-title"));
+        assert_eq!(index.matches("<p>").count(), 1);
+    }
+
+    #[test]
+    fn skips_pages_that_would_overwrite_an_existing_output() {
+        let site = minimal_site("duplicates");
+        site.write("posts/03-10-2025_one.md", "First.\n");
+        site.write("posts/03-10-2025_two.md", "Second.\n");
+
+        run(&site);
+
+        let post = site.read_built("posts/03-10-2025.html");
+        assert!(post.contains("<h1>One</h1>"));
+        assert!(!post.contains("Second."));
+    }
+
+    #[test]
+    fn orders_same_date_posts_by_filename() {
+        let site = minimal_site("same-date");
+        site.write("index.md", "Welcome.\n\n<archive>\n");
+        site.write("posts/02-10-2025-Bravo.md", "B.\n");
+        site.write("posts/02-10-2025-Alpha.md", "A.\n");
+
+        run(&site);
+
+        let index = site.read_built("index.html");
+        let alpha = index.find("» Alpha").unwrap();
+        let bravo = index.find("» Bravo").unwrap();
+        assert!(alpha < bravo);
+    }
+
+    #[test]
+    fn builds_posts_with_titles_dates_and_navigation() {
+        let site = minimal_site("posts");
+        site.write("posts/02-10-2025-Older.md", "Old body.\n");
+        site.write("posts/03-10-2025-Hello-World.md", "New body.\n");
+
+        run(&site);
+
+        let post = site.read_built("posts/03-10-2025-Hello-World.html");
+        assert!(post.contains("<title>Hello World</title>"));
+        assert!(post.contains("<h1>Hello World</h1>"));
+        assert!(post.contains("<h4>3 outubro 2025</h4>"));
+        assert!(post.contains("<a href=\"./02-10-2025-Older.html\">« Anterior</a>"));
+        assert!(post.contains("<a href=\"../index.html\">Início</a>"));
+        assert!(!post.contains("Próximo »"));
+
+        let feed = site.read_built("feed.xml");
+        assert!(feed.contains("<title>Hello World</title>"));
+        assert!(feed.contains("<link>https://example.com/posts/03-10-2025-Hello-World.html</link>"));
+        assert!(feed.contains("<pubDate>Fri, 03 Oct 2025 00:00:00 +0000</pubDate>"));
+    }
+
+    #[test]
+    fn truncates_output_names_and_hides_headings_on_request() {
+        let site = minimal_site("names");
+        site.write("posts/04-10-2025_hello_Exact Title.md", "Body.\n");
+        site.write("posts/05-10-2025-notes_None.md", "Body.\n");
+
+        run(&site);
+
+        let exact = site.read_built("posts/04-10-2025.html");
+        assert!(exact.contains("<h1>Exact Title</h1>"));
+
+        let no_heading = site.read_built("posts/05-10-2025-notes.html");
+        assert!(!no_heading.contains("<h1>"));
+    }
+
+    #[test]
+    fn skips_posts_without_a_valid_date_prefix() {
+        let site = minimal_site("dates");
+        site.write("posts/not-dated.md", "Body.\n");
+        site.write("posts/31-02-2025-impossible.md", "Body.\n");
+
+        run(&site);
+
+        assert!(!site.build_dir().join("posts/not-dated.html").exists());
+        assert!(!site
+            .build_dir()
+            .join("posts/31-02-2025-impossible.html")
+            .exists());
+    }
+
+    #[test]
+    fn archive_page_groups_posts_by_year() {
+        let site = minimal_site("archive");
+        site.write("archive.md", "# Archive\n\n<archive>\n");
+        site.write("posts/03-10-2025-A.md", "Body.\n");
+        site.write("posts/02-01-2024-B.md", "Body.\n");
+
+        run(&site);
+
+        let archive = site.read_built("archive.html");
+        assert!(archive.contains("<h3>2025</h3>"));
+        assert!(archive.contains("<h3>2024</h3>"));
+        assert!(archive.contains("» A"));
+    }
+
+    #[test]
+    fn omits_the_feed_without_complete_metadata() {
+        let site = TempSite::new("no-rss");
+        site.write("index.md", "Welcome.\n");
+        site.write("header.md", "<nav>Home</nav>\n");
+        site.write("footer.md", "<rss-title>Only a title</rss-title>\n");
+        site.write("style/style.css", "body {}\n");
+
+        run(&site);
+
+        assert!(!site.build_dir().join("feed.xml").exists());
+    }
+
+    #[test]
+    fn recent_uploads_cover_two_newest_posts_and_their_images() {
+        let site = minimal_site("recent");
+        site.write("posts/01-10-2025-Oldest.md", "Old.\n");
+        site.write("posts/02-10-2025-Middle.md", "Mid.\n");
+        site.write(
+            "posts/03-10-2025-Newest.md",
+            "<img src=\"./images/photo.png\">\n",
+        );
+        site.write("images/photo.png", "not really a png");
+
+        let out = run(&site);
+
+        let mut got = out.recent_uploads.clone();
+        got.sort();
+        let mut want = vec![
+            "feed.xml".to_string(),
+            "images/photo.png".to_string(),
+            "index.html".to_string(),
+            "posts/02-10-2025-Middle.html".to_string(),
+            "posts/03-10-2025-Newest.html".to_string(),
+        ];
+        want.sort();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn keeps_existing_files_in_the_build_directory() {
+        let site = minimal_site("clean");
+        fs::create_dir_all(site.build_dir()).unwrap();
+        fs::write(site.build_dir().join("handmade.html"), "keep me").unwrap();
+
+        run(&site);
+
+        assert_eq!(site.read_built("handmade.html"), "keep me");
+    }
+
+    #[test]
+    fn fails_without_an_index_page() {
+        let site = TempSite::new("no-index");
+        site.write("header.md", "<nav>Home</nav>\n");
+        site.write("footer.md", "<p>Foot</p>\n");
+        site.write("style/style.css", "body {}\n");
+
+        assert!(process_zone(&options(site.source())).is_err());
+    }
+
+    #[test]
+    fn skips_posts_without_a_separator_after_the_date() {
+        let site = minimal_site("separator");
+        site.write("posts/03-10-2025NoSeparator.md", "Body.\n");
+
+        run(&site);
+
+        assert!(!site
+            .build_dir()
+            .join("posts/03-10-2025NoSeparator.html")
+            .exists());
+    }
+
+    #[test]
+    fn archive_lists_only_posts_that_were_built() {
+        let site = minimal_site("archive-consistency");
+        site.write("index.md", "Welcome.\n\n<archive>\n");
+        site.write("posts/03-10-2025_a.md", "First.\n");
+        site.write("posts/03-10-2025_b.md", "Second.\n");
+        site.write("posts/04-10-2025-Empty.md", "");
+
+        run(&site);
+
+        let index = site.read_built("index.html");
+        assert!(index.contains("» A"));
+        assert!(!index.contains("» B"));
+        assert!(!index.contains("Empty"));
+    }
+
+    #[test]
+    fn includes_posts_from_nested_post_directories() {
+        let site = minimal_site("nested-posts");
+        site.write("index.md", "Welcome.\n\n<archive>\n");
+        site.write("posts/2025/03-10-2025-Nested.md", "Body.\n");
+
+        run(&site);
+
+        assert!(site
+            .build_dir()
+            .join("posts/03-10-2025-Nested.html")
+            .is_file());
+        assert!(site.read_built("index.html").contains("» Nested"));
+    }
+
+    #[test]
+    fn skips_hidden_files_when_copying_assets() {
+        let site = minimal_site("hidden-assets");
+        site.write("images/.DS_Store", "junk");
+        site.write("images/pic.png", "png");
+
+        run(&site);
+
+        assert!(!site.build_dir().join("images/.DS_Store").exists());
+        assert!(site.build_dir().join("images/pic.png").is_file());
+    }
+
+    #[test]
+    fn escapes_html_in_generated_titles_and_links() {
+        let site = minimal_site("escape");
+        site.write("index.md", "Welcome.\n\n<archive>\n");
+        site.write("posts/03-10-2025-A&B.md", "Older.\n");
+        site.write("posts/04-10-2025-C&D.md", "Newer.\n");
+
+        run(&site);
+
+        let newer = site.read_built("posts/04-10-2025-C&D.html");
+        assert!(newer.contains("<title>C&amp;D</title>"));
+        assert!(newer.contains("<h1>C&amp;D</h1>"));
+        assert!(newer.contains("href=\"./03-10-2025-A&amp;B.html\""));
+
+        let index = site.read_built("index.html");
+        assert!(index.contains("» C&amp;D"));
+        assert!(index.contains("» A&amp;B"));
+        assert!(index.contains("href=\"./posts/03-10-2025-A&amp;B.html\""));
+
+        let feed = site.read_built("feed.xml");
+        assert!(feed.contains("posts/03-10-2025-A&amp;B.html"));
+    }
+
+    #[test]
+    fn archive_ignores_posts_with_no_rendered_content() {
+        let site = minimal_site("render-empty");
+        site.write("index.md", "Welcome.\n\n<archive>\n");
+        site.write("posts/03-10-2025-Ref.md", "[unused]: /somewhere\n");
+
+        run(&site);
+
+        assert!(!site.read_built("index.html").contains("» Ref"));
+        assert!(!site.build_dir().join("posts/03-10-2025-Ref.html").exists());
+    }
+
+    #[test]
+    fn skips_case_only_duplicate_outputs() {
+        let site = minimal_site("case-duplicates");
+        site.write("posts/a/03-10-2025-Case.md", "One.\n");
+        site.write("posts/b/03-10-2025-case.md", "Two.\n");
+
+        run(&site);
+
+        let posts = site.build_dir().join("posts");
+        let count = fs::read_dir(posts)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case("03-10-2025-case.html")
+            })
+            .count();
+        assert_eq!(count, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn does_not_follow_directory_symlink_loops() {
+        use std::os::unix::fs::symlink;
+
+        let site = minimal_site("symlink");
+        symlink(site.source(), site.source().join("loop")).unwrap();
+
+        run(&site);
+
+        assert!(site.build_dir().join("index.html").is_file());
+    }
+
+    #[test]
+    fn points_the_favicon_link_at_the_file_that_exists() {
+        let ico = minimal_site("favicon-ico");
+        ico.write("images/favicon.ico", "ico");
+        run(&ico);
+
+        let index = ico.read_built("index.html");
+        assert!(index.contains("href=\"./images/favicon.ico\""));
+        assert!(index.contains("type=\"image/x-icon\""));
+        assert!(!index.contains("favicon.png"));
+
+        let png = minimal_site("favicon-png");
+        png.write("images/favicon.png", "png");
+        run(&png);
+
+        let index = png.read_built("index.html");
+        assert!(index.contains("href=\"./images/favicon.png\""));
+        assert!(index.contains("type=\"image/png\""));
+    }
+
+    #[test]
+    fn applies_a_custom_stylesheet_and_keeps_page_styles() {
+        let site = minimal_site("style");
+        site.write(
+            "header.md",
+            "<style>dark</style>\n\
+             <nav id=\"site-nav\"><a href=\"./index.html\">Home</a></nav>\n",
+        );
+        site.write("style/dark.css", "body { background: black; }\n");
+        site.write(
+            "posts/03-10-2025-Styled.md",
+            "<style>p { color: red; }</style>\n\nBody.\n",
+        );
+
+        run(&site);
+
+        let index = site.read_built("index.html");
+        assert!(index.contains("href=\"./style/dark.css\""));
+        assert!(!index.contains("<style"));
+
+        let post = site.read_built("posts/03-10-2025-Styled.html");
+        assert!(post.contains("href=\"../style/dark.css\""));
+        assert!(post.contains("p { color: red; }"));
+    }
+}
