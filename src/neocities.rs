@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -19,11 +20,24 @@ pub struct NeocitiesConfig {
     pub api_key: String,
 }
 
-/// Keep the stored API key private to the current user.
-#[cfg(unix)]
-fn restrict_permissions(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+/// Replace the config atomically without exposing a partial or public API key.
+fn save_config(path: &Path, config: &NeocitiesConfig) -> Result<()> {
+    let dir = path.parent().context("config has no parent directory")?;
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)?;
+
+    // NamedTempFile creates owner-only files on Unix and removes failed writes.
+    let mut temporary = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer_pretty(temporary.as_file_mut(), config)?;
+    temporary.as_file_mut().flush()?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(path).context("replacing config file")?;
     Ok(())
 }
 
@@ -71,8 +85,13 @@ pub fn setup() -> Result<()> {
     println!("Get your API key from: https://neocities.org/settings#api");
     println!("\nEnter your Neocities API key:");
 
-    let mut input = String::new();
-    std::io::stdin().read_line(&mut input)?;
+    let input = if std::io::stdin().is_terminal() {
+        rpassword::read_password()?
+    } else {
+        let mut input = String::new();
+        std::io::stdin().read_line(&mut input)?;
+        input
+    };
     let api_key = input.trim().to_string();
 
     if api_key.is_empty() {
@@ -83,12 +102,7 @@ pub fn setup() -> Result<()> {
     let config = NeocitiesConfig { api_key };
 
     let path = config_path().context("could not determine home directory")?;
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(&path, serde_json::to_string_pretty(&config)?)?;
-    #[cfg(unix)]
-    restrict_permissions(&path)?;
+    save_config(&path, &config)?;
     println!("Configuration saved to: {}", path.display());
     Ok(())
 }
@@ -281,20 +295,80 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn restricts_config_permissions() {
-        let path = std::env::temp_dir().join(format!("cubata-config-test-{}", std::process::id()));
-        fs::write(&path, "{}").unwrap();
+    fn saves_and_replaces_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config/neocities.json");
+        for key in ["first", "replacement"] {
+            save_config(
+                &path,
+                &NeocitiesConfig {
+                    api_key: key.into(),
+                },
+            )
+            .unwrap();
+            let saved: NeocitiesConfig = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved.api_key, key);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(
+                    fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+                assert_eq!(
+                    fs::metadata(path.parent().unwrap())
+                        .unwrap()
+                        .permissions()
+                        .mode()
+                        & 0o777,
+                    0o700
+                );
+            }
+        }
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
 
-        restrict_permissions(&path).unwrap();
-        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        let _ = fs::remove_file(&path);
+    #[cfg(unix)]
+    #[test]
+    fn replacement_does_not_follow_config_symlink() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("other-file");
+        let path = dir.path().join("neocities.json");
+        fs::write(&target, "keep this").unwrap();
+        symlink(&target, &path).unwrap();
+        save_config(
+            &path,
+            &NeocitiesConfig {
+                api_key: "dummy".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "keep this");
+        assert!(!fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+    }
 
-        assert_eq!(mode, 0o600);
+    #[test]
+    fn failed_replacement_preserves_target_and_removes_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("neocities.json");
+        fs::create_dir(&path).unwrap();
+        assert!(save_config(
+            &path,
+            &NeocitiesConfig {
+                api_key: "dummy".into()
+            }
+        )
+        .is_err());
+        assert!(path.is_dir());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }
