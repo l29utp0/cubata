@@ -184,6 +184,7 @@ name = "cubata"
 version = "0.1.3"
 dependencies = [
  "anyhow",
+ "caseless",
  "comrak",
  "insta",
  "lol_html",
@@ -197,6 +198,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "unicode-normalization",
 ]
 
 [[package]]

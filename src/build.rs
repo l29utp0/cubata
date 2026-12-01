@@ -4,10 +4,12 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Context, Result};
+use caseless::Caseless;
 use percent_encoding::percent_decode_str;
 use reqwest::Url;
 use scraper::{Html, Selector};
 use time::Date;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::html;
 use crate::markdown;
@@ -32,7 +34,6 @@ pub struct BuildOutput {
     pub recent_uploads: Vec<String>,
 }
 
-#[derive(Clone)]
 pub struct Post {
     /// output filename inside posts/, e.g. "03-10-2025.html"
     pub archive: String,
@@ -60,6 +61,7 @@ struct Zone<'a> {
     posts: Vec<Post>,
     built: Vec<(Post, PathBuf)>,
     drafts: Vec<Draft>,
+    output_names: HashSet<String>,
     pages: Vec<(String, String)>,
     rss: String,
     rss_website_link: String,
@@ -75,6 +77,7 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         posts: Vec::new(),
         built: Vec::new(),
         drafts: Vec::new(),
+        output_names: HashSet::new(),
         pages: Vec::new(),
         rss: String::new(),
         rss_website_link: String::new(),
@@ -111,6 +114,10 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         for subdir in list_dirs(&dir)? {
             queue.push_back(subdir);
         }
+    }
+
+    if !zone.drafts.iter().any(|draft| draft.output == "index.html") {
+        bail!("You don't have an index file in your top directory, this is a required file!");
     }
 
     zone.finish_pages();
@@ -160,6 +167,9 @@ impl<'a> Zone<'a> {
         }
 
         for file in files {
+            if !paths::is_valid_file_type(file) {
+                continue;
+            }
             let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
@@ -284,15 +294,13 @@ impl<'a> Zone<'a> {
         }
 
         let output_name = if is_root {
-            extract_post_filename(stem)
+            paths::root_page_filename(stem)
         } else {
             format!("{POSTS_FOLDER}/{}", extract_post_filename(stem))
         };
-        if self
-            .drafts
-            .iter()
-            .any(|draft| draft.output.eq_ignore_ascii_case(&output_name))
-        {
+        // Match canonical_caseless_match_str without normalizing every prior name again.
+        let output_key = output_name.nfd().default_case_fold().nfd().collect();
+        if !self.output_names.insert(output_key) {
             println!(
                 "WARNING: '{}' maps to '{}', which is already in use; skipping it.",
                 file.display(),
@@ -339,6 +347,12 @@ impl<'a> Zone<'a> {
         });
         self.posts = built.into_iter().map(|(post, _)| post).collect();
 
+        let post_indices: HashMap<&str, usize> = self
+            .posts
+            .iter()
+            .enumerate()
+            .map(|(index, post)| (post.archive.as_str(), index))
+            .collect();
         let drafts = std::mem::take(&mut self.drafts);
         let mut pages = Vec::with_capacity(drafts.len());
         for draft in drafts {
@@ -348,6 +362,11 @@ impl<'a> Zone<'a> {
                 draft.date,
                 &draft.content,
                 draft.is_root,
+                draft
+                    .output
+                    .strip_prefix("posts/")
+                    .and_then(|archive| post_indices.get(archive))
+                    .copied(),
             );
             pages.push((draft.output, page));
         }
@@ -362,6 +381,7 @@ impl<'a> Zone<'a> {
         date: Option<Date>,
         content: &str,
         is_root: bool,
+        post_index: Option<usize>,
     ) -> String {
         let prefix = if is_root { "./" } else { "../" };
 
@@ -401,8 +421,8 @@ impl<'a> Zone<'a> {
 
         page.push_str(&replace_relative_paths(content, is_root));
 
-        if !is_root {
-            page.push_str(&self.post_navigation(stem));
+        if let Some(index) = post_index {
+            page.push_str(&self.post_navigation(index));
         }
 
         page.push_str("</article>\n");
@@ -422,20 +442,14 @@ impl<'a> Zone<'a> {
         )
     }
 
-    /// BuildPostNavigation. Looks the post up by output filename instead of title
-    /// (the original used postTitles.IndexOf(title), which mismatches on duplicate titles).
-    fn post_navigation(&self, stem: &str) -> String {
-        let archive = extract_post_filename(stem);
-        let Some(index) = self.posts.iter().position(|p| p.archive == archive) else {
-            return String::new();
-        };
-
+    /// BuildPostNavigation. The index comes from the sorted post list.
+    fn post_navigation(&self, index: usize) -> String {
         let mut nav = String::from("<nav id=\"nextprev\">");
 
         if index + 1 < self.posts.len() {
             nav.push_str(&format!(
                 "<a href=\"./{}\">« Anterior</a> | ",
-                rss::escape_xml(&self.posts[index + 1].archive)
+                paths::url_path_segment(&self.posts[index + 1].archive)
             ));
         }
 
@@ -444,7 +458,7 @@ impl<'a> Zone<'a> {
         if index > 0 {
             nav.push_str(&format!(
                 " | <a href=\"./{}\">Próximo »</a>",
-                rss::escape_xml(&self.posts[index - 1].archive)
+                paths::url_path_segment(&self.posts[index - 1].archive)
             ));
         }
 
@@ -1076,15 +1090,15 @@ mod tests {
         let newer = site.read_built("posts/04-10-2025-C&D.html");
         assert!(newer.contains("<title>C&amp;D</title>"));
         assert!(newer.contains("<h1>C&amp;D</h1>"));
-        assert!(newer.contains("href=\"./03-10-2025-A&amp;B.html\""));
+        assert!(newer.contains("href=\"./03-10-2025-A%26B.html\""));
 
         let index = site.read_built("index.html");
         assert!(index.contains("» C&amp;D"));
         assert!(index.contains("» A&amp;B"));
-        assert!(index.contains("href=\"./posts/03-10-2025-A&amp;B.html\""));
+        assert!(index.contains("href=\"./posts/03-10-2025-A%26B.html\""));
 
         let feed = site.read_built("feed.xml");
-        assert!(feed.contains("posts/03-10-2025-A&amp;B.html"));
+        assert!(feed.contains("posts/03-10-2025-A%26B.html"));
     }
 
     #[test]

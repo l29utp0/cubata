@@ -20,11 +20,11 @@ expression: "fixture_output(\"minimal\")"
 <article id="content">
 <h1><a aria-hidden="true" class="anchor" href="#minimal-site" id="minimal-site"></a>Minimal site</h1>
 <p></p>
-<p><div id="postlistdiv">
+<div id="postlistdiv">
 <ul>
 </ul>
 </div>
-</p>
+
 </article>
 <footer id="footer">
 <p>No feed metadata.</p>
