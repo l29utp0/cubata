@@ -356,13 +356,16 @@ pub fn extract_post_description(page_html: &str) -> Option<String> {
         if let Some(el) = ElementRef::wrap(child) {
             let name = el.value().name();
             let id = el.value().id();
-            let skip = name == "h1" || name == "h4" || (name == "nav" && id == Some("nextprev"));
+            let generated = el.value().attr("data-cubata-generated");
+            let skip = (name == "h1" && generated == Some("title"))
+                || (name == "h4" && generated == Some("date"))
+                || (name == "nav" && id == Some("nextprev"));
             if skip {
                 continue;
             }
             out.push_str(&el.html());
         } else if let Some(text) = child.value().as_text() {
-            out.push_str(&text.text);
+            out.push_str(&escape_xml(&text.text));
         }
     }
 
@@ -543,12 +546,10 @@ mod tests {
 
     #[test]
     fn extracts_article_body_without_title_date_or_nav() {
-        let page = "<article id=\"content\"><h1>T</h1><h4>d</h4><p>Body</p>\
-                    <nav id=\"nextprev\">n</nav></article>";
-
+        let page = r#"<article id="content"><h1 data-cubata-generated="title">T</h1><h4 data-cubata-generated="date">d</h4><h1>Own title</h1><h4>Own subtitle</h4>&lt;literal&gt; &amp; text<p>Body</p><nav id="nextprev">n</nav></article>"#;
         assert_eq!(
             extract_post_description(page).as_deref(),
-            Some("<p>Body</p>")
+            Some("<h1>Own title</h1><h4>Own subtitle</h4>&lt;literal&gt; &amp; text<p>Body</p>")
         );
     }
 
