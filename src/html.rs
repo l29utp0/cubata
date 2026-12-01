@@ -300,7 +300,7 @@ fn archive_html(
                 out.push_str(&format!(
                     "<li>{} <a href=\"./posts/{}\">» {}</a></li>\n",
                     dates::short(post.date),
-                    escape_xml(&post.archive),
+                    crate::paths::url_path_segment(&post.archive),
                     escape_xml(&post.title)
                 ));
                 emitted += 1;
@@ -324,7 +324,7 @@ fn archive_html(
             out.push_str(&format!(
                 "<li>{} <a href=\"./posts/{}\">» {}</a></li>\n",
                 dates::short(post.date),
-                escape_xml(&post.archive),
+                crate::paths::url_path_segment(&post.archive),
                 escape_xml(&post.title)
             ));
             emitted += 1;

@@ -18,6 +18,34 @@ pub fn extract_post_filename(name_no_ext: &str) -> String {
     }
 }
 
+pub fn root_page_filename(stem: &str) -> String {
+    let base = stem.split('_').next().unwrap_or(stem);
+    if [INDEX_FILENAME, "archive", "about"]
+        .iter()
+        .any(|name| base.eq_ignore_ascii_case(name))
+    {
+        format!("{}.html", base.to_ascii_lowercase())
+    } else {
+        extract_post_filename(stem)
+    }
+}
+
+/// Encode one filename as a URL path segment, preserving only unreserved bytes.
+pub fn url_path_segment(filename: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut encoded = String::new();
+    for byte in filename.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push('%');
+            encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+            encoded.push(char::from(HEX[usize::from(byte & 15)]));
+        }
+    }
+    encoded
+}
+
 pub fn extract_title(name_no_date: &str) -> String {
     if name_no_date.contains('_') {
         let parts: Vec<&str> = name_no_date.split('_').collect();
@@ -73,6 +101,9 @@ pub fn is_valid_file_type(path: &std::path::Path) -> bool {
 
 pub fn file_exists(files: &[PathBuf], name: &str) -> bool {
     files.iter().any(|file| {
+        if !is_valid_file_type(file) {
+            return false;
+        }
         let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
             return false;
         };

@@ -43,7 +43,7 @@ pub fn build_feed(
         feed.push_str(&format!(
             "\t\t<link>{}/posts/{}</link>\n",
             escape_xml(website_link.trim_end_matches('/')),
-            escape_xml(&post.archive)
+            crate::paths::url_path_segment(&post.archive)
         ));
         feed.push_str(&format!(
             "\t\t<pubDate>{}</pubDate>\n",
