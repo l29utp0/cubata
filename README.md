@@ -240,15 +240,17 @@ post-processes the markup, then writes the output. The modules:
 ## Development
 
 ```sh
-cargo build
-cargo clippy
-cargo test
+cargo fmt --check
+cargo build --locked
+cargo clippy --locked
+cargo test --locked
 cargo run -- ./my-site
 ```
 
 Run the suite with `cargo test`. Unit tests sit next to each module; the end-to-end build tests
 (which assemble throwaway cubata directories and inspect the `*-built` result) are in
-`src/build.rs`. GitHub Actions also builds and tests the project. For changes that affect
+`src/build.rs`. GitHub Actions checks formatting and runs locked builds and tests on Linux,
+macOS, and Windows, plus a Rust 1.88 compatibility check. For changes that affect
 generated markup, build a sample cubata and inspect the output. Detailed behavioural rules and conventions live in
 [AGENTS.md](AGENTS.md); treat output naming, stdout wording, and the `///`-annotated functions as a
 contract rather than incidental code.

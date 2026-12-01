@@ -22,13 +22,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-          components: clippy
+          components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
 
-      - run: cargo clippy --target ${{ matrix.target }} -- -D warnings
-      - run: cargo test --target ${{ matrix.target }}
-      - run: cargo build --release --target ${{ matrix.target }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --target ${{ matrix.target }} -- -D warnings
+      - run: cargo test --locked --target ${{ matrix.target }}
+      - run: cargo build --locked --release --target ${{ matrix.target }}
 
       - name: Package
         shell: bash
@@ -52,9 +53,16 @@ jobs:
             cubata-${{ matrix.name }}.tar.gz
           if-no-files-found: ignore
 
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - run: cargo check --locked --all-targets
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, msrv]
     runs-on: ubuntu-latest
     permissions:
       contents: write
