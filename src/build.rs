@@ -535,7 +535,7 @@ fn load_file_content(path: &Path, warn_missing_content: bool) -> String {
         ".md" | ".txt" => {
             let source =
                 fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-            Ok(markdown::render(&markdown::rewrite_relative_links(&source)))
+            Ok(markdown::render(&source))
         }
         _ => Ok(String::new()),
     })();
