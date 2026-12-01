@@ -90,6 +90,9 @@ Rules:
 - Supported extensions, for pages, headers, and footers alike: `.htm`, `.html`, `.htmls`, `.md`, `.txt`.
 - Files and directories starting with `.` are hidden and skipped.
 - `images/` and `style/` are copied **flat**, not recursively — subfolders are not copied.
+- Symbolic links inside the source are skipped. The `images/` and `style/` directories and
+  required stylesheet must be real paths; linked build destinations are rejected, and
+  uploads never follow links. A linked favicon is not used.
 - Root-level pages are written to `<name>.html` at the build root. Pages in subdirectories are
   always written under `posts/`, so keep nested content in `posts/`.
 - A `_` in a filename marks where the output name stops (`about_me.md` builds to `about.html`); on
@@ -238,6 +241,9 @@ post-processes the markup, then writes the output. The modules:
 | `src/neocities.rs` | Neocities client, upload glue, and API-key config. |
 
 ## Development
+
+Keep source and build folders under your control while Cubata runs. Link checks do not protect
+against another process replacing paths concurrently.
 
 ```sh
 cargo build
