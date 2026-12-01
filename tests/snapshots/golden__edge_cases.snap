@@ -25,7 +25,7 @@ expression: "fixture_output(\"edge-cases\")"
 <li>03-03-2024 <a href="./posts/03-03-2024-deep.html">» Deep</a></li>
 <li>02-03-2024 <a href="./posts/02-03-2024.html">» A</a></li>
 <li>01-03-2024 <a href="./posts/01-03-2024.html">» None</a></li>
-<li>29-02-2024 <a href="./posts/29-02-2024-A&amp;B.html">» A&amp;B</a></li>
+<li>29-02-2024 <a href="./posts/29-02-2024-A%26B.html">» A&amp;B</a></li>
 </ul>
 </div>
 </p>
@@ -83,7 +83,7 @@ expression: "fixture_output(\"edge-cases\")"
 		<title>A&amp;B</title>
 		<description><![CDATA[<p>A valid leap day, with <strong>Café &amp; Chá</strong>.</p>
 <p class="edge" title="]]&gt;">Literal CDATA terminator in an attribute.</p>]]></description>
-		<link>https://example.com/blog/posts/29-02-2024-A&amp;B.html</link>
+		<link>https://example.com/blog/posts/29-02-2024-A%26B.html</link>
 		<pubDate>Thu, 29 Feb 2024 00:00:00 +0000</pubDate>
 	</item>
 
@@ -140,7 +140,7 @@ expression: "fixture_output(\"edge-cases\")"
     keep these spaces
       and these
 </pre>
-<nav id="nextprev"><a href="./29-02-2024-A&amp;B.html">« Anterior</a> | <a href="../index.html">Início</a> | <a href="./02-03-2024.html">Próximo »</a></nav>
+<nav id="nextprev"><a href="./29-02-2024-A%26B.html">« Anterior</a> | <a href="../index.html">Início</a> | <a href="./02-03-2024.html">Próximo »</a></nav>
 </article>
 <footer id="footer">
 

@@ -111,6 +111,10 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         }
     }
 
+    if !zone.drafts.iter().any(|draft| draft.output == "index.html") {
+        bail!("You don't have an index file in your top directory, this is a required file!");
+    }
+
     zone.finish_pages();
 
     let feed = if zone.rss.is_empty() {
@@ -158,6 +162,9 @@ impl<'a> Zone<'a> {
         }
 
         for file in files {
+            if !paths::is_valid_file_type(file) {
+                continue;
+            }
             let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
@@ -282,14 +289,14 @@ impl<'a> Zone<'a> {
         }
 
         let output_name = if is_root {
-            extract_post_filename(stem)
+            paths::root_page_filename(stem)
         } else {
             format!("{POSTS_FOLDER}/{}", extract_post_filename(stem))
         };
         if self
             .drafts
             .iter()
-            .any(|draft| draft.output.eq_ignore_ascii_case(&output_name))
+            .any(|draft| caseless::canonical_caseless_match_str(&draft.output, &output_name))
         {
             println!(
                 "WARNING: '{}' maps to '{}', which is already in use; skipping it.",
@@ -439,7 +446,7 @@ impl<'a> Zone<'a> {
         if index + 1 < self.posts.len() {
             nav.push_str(&format!(
                 "<a href=\"./{}\">« Anterior</a> | ",
-                rss::escape_xml(&self.posts[index + 1].archive)
+                paths::url_path_segment(&self.posts[index + 1].archive)
             ));
         }
 
@@ -448,7 +455,7 @@ impl<'a> Zone<'a> {
         if index > 0 {
             nav.push_str(&format!(
                 " | <a href=\"./{}\">Próximo »</a>",
-                rss::escape_xml(&self.posts[index - 1].archive)
+                paths::url_path_segment(&self.posts[index - 1].archive)
             ));
         }
 
@@ -972,15 +979,15 @@ mod tests {
         let newer = site.read_built("posts/04-10-2025-C&D.html");
         assert!(newer.contains("<title>C&amp;D</title>"));
         assert!(newer.contains("<h1 data-cubata-generated=\"title\">C&amp;D</h1>"));
-        assert!(newer.contains("href=\"./03-10-2025-A&amp;B.html\""));
+        assert!(newer.contains("href=\"./03-10-2025-A%26B.html\""));
 
         let index = site.read_built("index.html");
         assert!(index.contains("» C&amp;D"));
         assert!(index.contains("» A&amp;B"));
-        assert!(index.contains("href=\"./posts/03-10-2025-A&amp;B.html\""));
+        assert!(index.contains("href=\"./posts/03-10-2025-A%26B.html\""));
 
         let feed = site.read_built("feed.xml");
-        assert!(feed.contains("posts/03-10-2025-A&amp;B.html"));
+        assert!(feed.contains("posts/03-10-2025-A%26B.html"));
     }
 
     #[test]

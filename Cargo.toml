@@ -6,6 +6,7 @@ rust-version = "1.88"
 
 [dependencies]
 anyhow = "1"
+caseless = "0.2"
 # Keep the existing heading markup; the CLI and syntax highlighter are unused.
 comrak = { version = "0.29", default-features = false }
 lol_html = "3"
