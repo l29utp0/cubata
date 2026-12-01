@@ -1,7 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use chrono::Datelike;
 use lol_html::{element, html_content::ContentType, HtmlRewriter, Settings};
 use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
@@ -62,66 +61,68 @@ pub fn process_chrome(content: &str) -> Chrome {
     let mut output: Vec<u8> = Vec::new();
     let mut ok = true;
     {
-        let settings = Settings {
-            element_content_handlers: vec![
-                element!("rss-title", {
-                    let strip = Arc::clone(&strip_meta);
-                    move |el| {
-                        if *strip {
-                            el.remove();
-                        }
-                        Ok(())
+        let handlers = vec![
+            element!("rss-title", {
+                let strip = Arc::clone(&strip_meta);
+                move |el| {
+                    if *strip {
+                        el.remove();
                     }
-                }),
-                element!("rss-description", {
-                    let strip = Arc::clone(&strip_meta);
-                    move |el| {
-                        if *strip {
-                            el.remove();
-                        }
-                        Ok(())
+                    Ok(())
+                }
+            }),
+            element!("rss-description", {
+                let strip = Arc::clone(&strip_meta);
+                move |el| {
+                    if *strip {
+                        el.remove();
                     }
-                }),
-                element!("rss-link", {
-                    let strip = Arc::clone(&strip_meta);
-                    move |el| {
-                        if *strip {
-                            el.remove();
-                        }
-                        Ok(())
+                    Ok(())
+                }
+            }),
+            element!("rss-link", {
+                let strip = Arc::clone(&strip_meta);
+                move |el| {
+                    if *strip {
+                        el.remove();
                     }
-                }),
-                element!("rss-language", {
-                    let strip = Arc::clone(&strip_meta);
-                    move |el| {
-                        if *strip {
-                            el.remove();
-                        }
-                        Ok(())
+                    Ok(())
+                }
+            }),
+            element!("rss-language", {
+                let strip = Arc::clone(&strip_meta);
+                move |el| {
+                    if *strip {
+                        el.remove();
                     }
-                }),
-                element!("rss-ttl", {
-                    let strip = Arc::clone(&strip_meta);
-                    move |el| {
-                        if *strip {
-                            el.remove();
-                        }
-                        Ok(())
+                    Ok(())
+                }
+            }),
+            element!("rss-ttl", {
+                let strip = Arc::clone(&strip_meta);
+                move |el| {
+                    if *strip {
+                        el.remove();
                     }
-                }),
-                element!("style", {
-                    let strip_style = Arc::clone(&strip_style);
-                    let style_removed = Arc::clone(&style_removed);
-                    move |el| {
-                        if *strip_style && !style_removed.swap(true, Ordering::SeqCst) {
-                            el.remove();
-                        }
-                        Ok(())
+                    Ok(())
+                }
+            }),
+            element!("style", {
+                let strip_style = Arc::clone(&strip_style);
+                let style_removed = Arc::clone(&style_removed);
+                move |el| {
+                    if *strip_style && !style_removed.swap(true, Ordering::SeqCst) {
+                        el.remove();
                     }
-                }),
-            ],
-            ..Settings::default()
-        };
+                    Ok(())
+                }
+            }),
+        ];
+        let settings = handlers
+            .into_iter()
+            .fold(Settings::new(), |settings, handler| {
+                settings.append_element_content_handler(handler)
+            });
 
         let mut rewriter =
             HtmlRewriter::new(settings, |chunk: &[u8]| output.extend_from_slice(chunk));
@@ -207,42 +208,44 @@ pub fn finalize_page(
     let mut output: Vec<u8> = Vec::new();
     let mut ok = true;
     {
-        let settings = Settings {
-            element_content_handlers: vec![
-                element!("link[rel=\"stylesheet\"]", {
-                    let stylesheet_href = Arc::clone(&stylesheet_href);
-                    move |el| {
-                        if let Some(href) = stylesheet_href.as_ref() {
-                            let _ = el.set_attribute("href", href);
-                        }
-                        Ok(())
-                    }
-                }),
-                element!("rss", move |el| {
-                    if rss_missing {
-                        el.remove();
+        let handlers = vec![
+            element!("link[rel=\"stylesheet\"]", {
+                let stylesheet_href = Arc::clone(&stylesheet_href);
+                move |el| {
+                    if let Some(href) = stylesheet_href.as_ref() {
+                        let _ = el.set_attribute("href", href);
                     }
                     Ok(())
-                }),
-                element!("archive", {
-                    let all_posts = Arc::clone(&all_posts);
-                    move |el| {
-                        let count_attr = el.get_attribute("count").unwrap_or_default();
-                        let more = el.get_attribute("more");
-                        let built = archive_html(
-                            &all_posts,
-                            &count_attr,
-                            more.as_deref(),
-                            show_years,
-                            is_root,
-                        );
-                        el.replace(&built, ContentType::Html);
-                        Ok(())
-                    }
-                }),
-            ],
-            ..Settings::default()
-        };
+                }
+            }),
+            element!("rss", move |el| {
+                if rss_missing {
+                    el.remove();
+                }
+                Ok(())
+            }),
+            element!("archive", {
+                let all_posts = Arc::clone(&all_posts);
+                move |el| {
+                    let count_attr = el.get_attribute("count").unwrap_or_default();
+                    let more = el.get_attribute("more");
+                    let built = archive_html(
+                        &all_posts,
+                        &count_attr,
+                        more.as_deref(),
+                        show_years,
+                        is_root,
+                    );
+                    el.replace(&built, ContentType::Html);
+                    Ok(())
+                }
+            }),
+        ];
+        let settings = handlers
+            .into_iter()
+            .fold(Settings::new(), |settings, handler| {
+                settings.append_element_content_handler(handler)
+            });
 
         let mut rewriter =
             HtmlRewriter::new(settings, |chunk: &[u8]| output.extend_from_slice(chunk));
@@ -448,13 +451,14 @@ pub fn rss_head(scan: &ChromeScan) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::NaiveDate;
+    use time::Date;
 
     fn post(archive: &str, title: &str, y: i32, m: u32, d: u32) -> Post {
         Post {
             archive: archive.to_string(),
             title: title.to_string(),
-            date: NaiveDate::from_ymd_opt(y, m, d).unwrap(),
+            date: Date::from_calendar_date(y, time::Month::try_from(m as u8).unwrap(), d as u8)
+                .unwrap(),
         }
     }
 

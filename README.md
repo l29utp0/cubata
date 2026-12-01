@@ -18,8 +18,8 @@ to publish.
 
 ## Requirements
 
-A Rust toolchain; the crate targets edition 2021. HTTP is built on `rustls`, so no OpenSSL or C
-toolchain is needed.
+A Rust 1.88 or newer toolchain; the crate targets edition 2021. HTTP is built on `rustls`,
+so no OpenSSL installation is needed.
 
 ## Build and install
 
@@ -252,3 +252,18 @@ Run the suite with `cargo test`. Unit tests sit next to each module; the end-to-
 cubata and eyeball the output. Detailed behavioural rules and conventions live in
 [AGENTS.md](AGENTS.md); treat output naming, stdout wording, and the `///`-annotated functions as a
 contract rather than incidental code.
+
+Dependency checks (install the corresponding Cargo subcommands first):
+
+```sh
+cargo machete
+cargo audit --deny warnings
+cargo deny --locked check advisories bans sources
+cargo outdated --root-deps-only
+```
+
+`cargo deny` currently uses its default advisory, duplicate-version, and source checks.
+License approval needs a project license and an explicit license policy first.
+The newer `comrak` and `reqwest` major versions need separate review because they change
+heading markup and TLS configuration, respectively. Their current versions are retained;
+unused Markdown and HTML-parser default features are disabled.

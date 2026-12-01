@@ -1,4 +1,4 @@
-use chrono::{Datelike, NaiveDate};
+use time::{macros::format_description, Date, OffsetDateTime};
 
 const MONTHS: [&str; 12] = [
     "janeiro",
@@ -15,7 +15,7 @@ const MONTHS: [&str; 12] = [
     "dezembro",
 ];
 /// dd-MM-yyyy, strictly zero-padded (TryParseExact equivalent).
-pub fn parse_prefix(stem: &str) -> Option<NaiveDate> {
+pub fn parse_prefix(stem: &str) -> Option<Date> {
     let b = stem.as_bytes();
     if b.len() < 10 {
         return None;
@@ -24,42 +24,55 @@ pub fn parse_prefix(stem: &str) -> Option<NaiveDate> {
     if !(digits(&b[..2]) && b[2] == b'-' && digits(&b[3..5]) && b[5] == b'-' && digits(&b[6..10])) {
         return None;
     }
-    NaiveDate::parse_from_str(&stem[..10], "%d-%m-%Y").ok()
+    Date::parse(&stem[..10], format_description!("[day]-[month]-[year]")).ok()
 }
 
 /// dd-MM-yyyy (the date format used in archive lists)
-pub fn short(date: NaiveDate) -> String {
-    format!("{:02}-{:02}-{}", date.day(), date.month(), date.year())
+pub fn short(date: Date) -> String {
+    format!(
+        "{:02}-{:02}-{}",
+        date.day(),
+        date.month() as u8,
+        date.year()
+    )
 }
 
 /// "d MMMM yyyy" in pt-PT
-pub fn display(date: NaiveDate) -> String {
+pub fn display(date: Date) -> String {
     format!(
         "{} {} {}",
         date.day(),
-        MONTHS[(date.month() - 1) as usize],
+        MONTHS[date.month() as usize - 1],
         date.year()
     )
 }
 
 /// "ddd, dd MMM yyyy HH:mm:ss +0000" — RSS 2.0 expects English RFC 822 names.
-pub fn rss_pub(date: NaiveDate) -> String {
-    format!("{} 00:00:00 +0000", date.format("%a, %d %b %Y"))
+pub fn rss_pub(date: Date) -> String {
+    format!(
+        "{} 00:00:00 +0000",
+        date.format(format_description!(
+            "[weekday repr:short], [day] [month repr:short] [year]"
+        ))
+        .expect("valid date format")
+    )
 }
 
 /// lastBuildDate
 pub fn rss_now() -> String {
-    chrono::Utc::now()
-        .format("%a, %d %b %Y %H:%M:%S +0000")
-        .to_string()
+    OffsetDateTime::now_utc()
+        .format(format_description!(
+            "[weekday repr:short], [day] [month repr:short] [year] [hour]:[minute]:[second] +0000"
+        ))
+        .expect("valid UTC date format")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    fn date(y: i32, m: u32, d: u32) -> Date {
+        Date::from_calendar_date(y, time::Month::try_from(m as u8).unwrap(), d as u8).unwrap()
     }
 
     #[test]
