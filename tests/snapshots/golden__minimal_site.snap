@@ -1,0 +1,36 @@
+---
+source: tests/golden.rs
+expression: "fixture_output(\"minimal\")"
+---
+=== index.html ===
+<!DOCTYPE html>
+<html>
+<head>
+<title>Index</title>
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<meta charset="UTF-8">
+<link href="./style/style.css" media="all" rel="stylesheet" type="text/css">
+</head>
+<body>
+<div id="container">
+<header id="header">
+<style>body { color: navy; }</style>
+<nav>Home </nav>
+</header>
+<article id="content">
+<h1><a aria-hidden="true" class="anchor" href="#minimal-site" id="minimal-site"></a>Minimal site</h1>
+<p></p>
+<p><div id="postlistdiv">
+<ul>
+</ul>
+</div>
+</p>
+</article>
+<footer id="footer">
+<p>No feed metadata.</p>
+</footer>
+</div>
+</body>
+</html>
+=== style/style.css ===
+body { margin: 0; }

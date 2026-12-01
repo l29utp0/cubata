@@ -248,8 +248,8 @@ cargo run -- ./my-site
 
 Run the suite with `cargo test`. Unit tests sit next to each module; the end-to-end build tests
 (which assemble throwaway cubata directories and inspect the `*-built` result) are in
-`src/build.rs`. There is no CI yet. For changes that affect generated markup, still build a sample
-cubata and eyeball the output. Detailed behavioural rules and conventions live in
+`src/build.rs`. GitHub Actions also builds and tests the project. For changes that affect
+generated markup, build a sample cubata and inspect the output. Detailed behavioural rules and conventions live in
 [AGENTS.md](AGENTS.md); treat output naming, stdout wording, and the `///`-annotated functions as a
 contract rather than incidental code.
 
@@ -262,8 +262,6 @@ cargo deny --locked check advisories bans sources
 cargo outdated --root-deps-only
 ```
 
-`cargo deny` currently uses its default advisory, duplicate-version, and source checks.
-License approval needs a project license and an explicit license policy first.
-The newer `comrak` and `reqwest` major versions need separate review because they change
-heading markup and TLS configuration, respectively. Their current versions are retained;
-unused Markdown and HTML-parser default features are disabled.
+Golden-site regression tests run with `cargo test --test golden`. For intentional
+output changes, install `cargo-insta` and use `cargo insta review` to inspect and
+accept snapshot updates. Fixture and normalization rules are in [AGENTS.md](AGENTS.md).
