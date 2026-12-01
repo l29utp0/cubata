@@ -28,7 +28,7 @@ CLI flags: `--upload`, `--recent[=N]` (default `2`), `--no-index`,
 `--no-archive`, `--no-about`, `--no-rss`.
 
 Tests are in-module `#[cfg(test)]` unit tests plus end-to-end build tests in
-`src/build.rs`; run them with `cargo test`. There is **no CI**. For changes that
+`src/build.rs`; run them with `cargo test`. GitHub Actions runs Clippy, tests, and release builds on Linux, macOS, and Windows. For changes that
 affect generated markup, also build a sample cubata directory and inspect the
 `*-built` output.
 
@@ -125,3 +125,33 @@ Page-level tags handled by `html::finalize_page`:
 - `reqwest` uses `rustls-tls` (no OpenSSL); keep `default-features = false`.
 - Markdown is rendered with raw HTML enabled, so `<archive>` and the custom
   tags survive the Markdown pass and are only handled later, in `html.rs`.
+
+
+## Golden-site regression tests
+
+- Run `cargo test --test golden`; the existing `cargo test` CI step discovers it.
+- Inputs live in `tests/fixtures/`, with complete, minimal, and edge-case sites.
+  Expected output lives in `tests/snapshots/`. Compare the complete output file
+  set, including copied binary assets and the absence of skipped inputs.
+- Fixtures cover missing optional files, leap days, invalid dates/separators,
+  empty posts, normalized/case-insensitive filename collisions, hidden inputs,
+  flat asset copying, nested posts, heading suppression, and HTML/XML escaping.
+- Validate RSS as well-formed XML **before** normalization. Never repair malformed
+  XML or CDATA in the comparison; invalid feeds must fail even if canonicalization
+  could otherwise make them match an approved snapshot.
+- Normalize only line endings, HTML attribute order, and dynamic RSS build time.
+  Preserve text, links, element order, post dates, and preformatted indentation.
+  Reassemble adjacent CDATA sections before normalizing the HTML they contain,
+  then escape CDATA terminators again for the snapshot representation.
+- Inspect `.snap.new` diffs with `cargo insta review` before accepting intentional
+  changes. Do not blindly regenerate snapshots to make a failing test pass.
+- Keep fixture and snapshot files free of local paths, identities, credentials,
+  timestamps, and unrelated application changes. `*.snap.new` is ignored.
+
+## Dependency maintenance
+
+- `cargo deny` currently uses default advisory, duplicate-version, and source
+  checks. License approval requires a project license and an explicit policy.
+- Keep comrak 0.29 heading markup and reqwest 0.12 TLS configuration stable when
+  updating dependencies. Their newer major versions need separate behavior review.
+  The CLI/syntax-highlighter and HTML-parser default features are intentionally off.
