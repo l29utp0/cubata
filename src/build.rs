@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Context, Result};
-use chrono::NaiveDate;
 use regex::Regex;
+use time::Date;
 
 use crate::html;
 use crate::markdown;
@@ -35,7 +35,7 @@ pub struct Post {
     /// output filename inside posts/, e.g. "03-10-2025.html"
     pub archive: String,
     pub title: String,
-    pub date: NaiveDate,
+    pub date: Date,
 }
 
 /// A page that passed validation, waiting for every post to be vetted before
@@ -43,7 +43,7 @@ pub struct Post {
 struct Draft {
     stem: String,
     title: String,
-    date: Option<NaiveDate>,
+    date: Option<Date>,
     content: String,
     is_root: bool,
     output: String,
@@ -247,7 +247,7 @@ impl<'a> Zone<'a> {
         }
 
         // Date
-        let post_date: Option<NaiveDate> = if stem.chars().count() > 10 {
+        let post_date: Option<Date> = if stem.chars().count() > 10 {
             crate::dates::parse_prefix(stem)
         } else {
             None
@@ -357,7 +357,7 @@ impl<'a> Zone<'a> {
         &self,
         stem: &str,
         title: &str,
-        date: Option<NaiveDate>,
+        date: Option<Date>,
         content: &str,
         is_root: bool,
     ) -> String {

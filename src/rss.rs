@@ -58,7 +58,7 @@ pub fn build_feed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::NaiveDate;
+    use time::Date;
 
     #[test]
     fn escapes_xml_specials() {
@@ -78,7 +78,7 @@ mod tests {
         let posts = vec![Post {
             archive: "03-10-2025.html".to_string(),
             title: "Hello".to_string(),
-            date: NaiveDate::from_ymd_opt(2025, 10, 3).unwrap(),
+            date: Date::from_calendar_date(2025, time::Month::October, 3).unwrap(),
         }];
         let pages = vec![(
             "posts/03-10-2025.html".to_string(),
