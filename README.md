@@ -1,9 +1,8 @@
 # cubata
 
-**cubata** is a small static site generator for [Neocities](https://neocities.org/) blogs. You keep
-your pages in a plain source folder (also called a *cubata*), run one command, and it assembles a
-complete static site — site-wide header/footer, dated posts, a post archive, and an RSS feed — ready
-to publish.
+**cubata** is a small static site generator and uploader for [Neocities](https://neocities.org/). You keep
+your pages in a plain source folder, run one command, and it assembles a
+complete static site with site-wide header/footer, dated posts, a post archive, and an RSS feed and then uploads it to your Neocities root.
 
 ## Features
 
@@ -36,6 +35,7 @@ A minimal cubata looks like this:
 site/
 ├── index.md
 ├── archive.md
+├── about.md
 ├── header.md
 ├── footer.md
 ├── style/
@@ -43,6 +43,10 @@ site/
 ├── posts/
 │   └── 03-10-2025-Hello-World.md
 └── images/
+    └── favicon.png/ico
+    └── logo.png/etc
+
+
 ```
 
 Pages, headers, and footers may use any supported extension (`.md`, `.txt`, `.htm`, `.html`, or
@@ -55,12 +59,15 @@ The result is written to a **sibling** directory named after the source, with `-
 site-built/
 ├── index.html
 ├── archive.html
+├── about.html
 ├── feed.xml
 ├── posts/
 │   └── 30-11-2026-Hello-World.html
 ├── style/
 │   └── style.css
 └── images/
+    └── favicon.png/ico
+    └── logo.*
 ```
 
 Add `images/favicon.png` (or `favicon.ico`) if you want a favicon; otherwise the build prints a
@@ -73,9 +80,14 @@ A source directory **must** contain:
 | Path | Purpose |
 | --- | --- |
 | `index.*` | Mandatory landing page. |
+| `archive.*` | Archive page. |
+| `about.*` | About page. |
 | `header.*` | Site header markup, wrapped in `<header id="header">`. |
 | `footer.*` | Site footer markup, wrapped in `<footer id="footer">`. |
+
 | `style/style.css` | The site stylesheet. |
+| `images/favicon.png/ico` | The site favicon. |
+| `images/logo.*` | The profile image. |
 
 It **may** contain:
 
@@ -83,7 +95,6 @@ It **may** contain:
 | --- | --- |
 | `images/` | Images, copied flat into the build. Holds the favicon; the icon link points at whichever of `favicon.png` or `favicon.ico` is present. |
 | `posts/` | Dated posts (see below). |
-| Any other root file | An ordinary page, e.g. `about.md`, `contact.html`. |
 
 Rules:
 
