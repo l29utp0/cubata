@@ -18,7 +18,7 @@ expression: "fixture_output(\"edge-cases\")"
 </header>
 <article id="content">
 <h1><a aria-hidden="true" class="anchor" href="#everything" id="everything"></a>Everything</h1>
-<p><div id="postlistdiv">
+<div id="postlistdiv">
 <h3>2024</h3>
 <ul>
 <li>07-03-2024 <a href="./posts/07-03-2024-Case.html">» Case</a></li>
@@ -28,7 +28,7 @@ expression: "fixture_output(\"edge-cases\")"
 <li>29-02-2024 <a href="./posts/29-02-2024-A&amp;B.html">» A&amp;B</a></li>
 </ul>
 </div>
-</p>
+
 </article>
 <footer id="footer">
 
@@ -104,14 +104,14 @@ expression: "fixture_output(\"edge-cases\")"
 </header>
 <article id="content">
 <h1><a aria-hidden="true" class="anchor" href="#café--chá" id="café--chá"></a>Café &amp; Chá</h1>
-<p><div id="postlistdiv">
+<div id="postlistdiv">
 <ul>
 <li>07-03-2024 <a href="./posts/07-03-2024-Case.html">» Case</a></li>
 <li>03-03-2024 <a href="./posts/03-03-2024-deep.html">» Deep</a></li>
 <li class="moreposts"><a href="./archive.html">+++</a></li>
 </ul>
 </div>
-</p>
+
 </article>
 <footer id="footer">
 
