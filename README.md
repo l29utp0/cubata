@@ -80,19 +80,15 @@ A source directory **must** contain:
 | Path | Purpose |
 | --- | --- |
 | `index.*` | Mandatory landing page. |
-| `archive.*` | Archive page. |
-| `about.*` | About page. |
 | `header.*` | Site header markup, wrapped in `<header id="header">`. |
 | `footer.*` | Site footer markup, wrapped in `<footer id="footer">`. |
-
 | `style/style.css` | The site stylesheet. |
-| `images/favicon.png/ico` | The site favicon. |
-| `images/logo.*` | The profile image. |
 
 It **may** contain:
 
 | Path | Purpose |
 | --- | --- |
+| `archive.*`, `about.*`, or other root pages | Optional pages. |
 | `images/` | Images, copied flat into the build. Holds the favicon; the icon link points at whichever of `favicon.png` or `favicon.ico` is present. |
 | `posts/` | Dated posts (see below). |
 
