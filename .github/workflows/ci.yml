@@ -34,11 +34,13 @@ jobs:
         shell: bash
         run: |
           mkdir dist
+          cp README.md dist/
+          cp -r site dist/
           if [ "${{ runner.os }}" = "Windows" ]; then
-            cp target/${{ matrix.target }}/release/cubata.exe README.md dist/
+            cp target/${{ matrix.target }}/release/cubata.exe dist/
             7z a cubata-${{ matrix.name }}.zip ./dist/*
           else
-            cp target/${{ matrix.target }}/release/cubata README.md dist/
+            cp target/${{ matrix.target }}/release/cubata dist/
             tar czf cubata-${{ matrix.name }}.tar.gz -C dist .
           fi
 
