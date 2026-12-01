@@ -204,6 +204,9 @@ the header and footer. Local URLs must resolve to an existing flat file in `imag
 URLs are excluded, and the first `<base href>` controls relative URL resolution. Stylesheets
 and images referenced only by CSS still require a full upload.
 
+Unknown options, extra source paths, and failed uploads exit with a nonzero status. Use `--`
+before a source path beginning with a dash; `--upload-config` must be used on its own.
+
 ## Publishing to Neocities
 
 Get an API key from <https://neocities.org/settings#api>, then store it:
