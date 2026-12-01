@@ -1,10 +1,12 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Context, Result};
-use regex::Regex;
+use percent_encoding::percent_decode_str;
+use reqwest::Url;
+use scraper::{Html, Selector};
 use time::Date;
 
 use crate::html;
@@ -119,7 +121,7 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         rss::build_feed(&zone.rss, &zone.posts, &zone.pages, &zone.rss_website_link)
     };
 
-    let recent_uploads = zone.recent_uploads();
+    let recent_uploads = zone.recent_uploads()?;
     let build_dir = write_output(opts, &zone.pages, &feed)?;
 
     Ok(BuildOutput {
@@ -451,27 +453,18 @@ impl<'a> Zone<'a> {
     }
 
     /// The --recent upload set from ProcessZone's tail.
-    fn recent_uploads(&self) -> Vec<String> {
+    fn recent_uploads(&self) -> Result<Vec<String>> {
         let mut files: Vec<String> = Vec::new();
-        let mut images: Vec<String> = Vec::new();
 
-        for post in self.posts.iter().take(self.opts.recent_count) {
+        // The older boundary post needs its updated link to the newly uploaded posts.
+        for post in self
+            .posts
+            .iter()
+            .take(self.opts.recent_count.saturating_add(1))
+        {
             let rel = format!("{POSTS_FOLDER}/{}", post.archive);
-            files.push(rel.clone());
-
-            if let Some((_, page)) = self.pages.iter().find(|(name, _)| *name == rel) {
-                for image in extract_image_references(page) {
-                    if !images
-                        .iter()
-                        .any(|known| known.eq_ignore_ascii_case(&image))
-                    {
-                        images.push(image);
-                    }
-                }
-            }
+            files.push(rel);
         }
-
-        files.extend(images);
 
         if self.opts.include_index {
             if let Some(out) = built_page(&self.pages, INDEX_FILENAME) {
@@ -492,7 +485,34 @@ impl<'a> Zone<'a> {
             files.push(RSS_FEED_FILE.to_string());
         }
 
-        files
+        let images_dir = self.opts.source.join(IMAGES_FOLDER);
+        let available: HashSet<String> = if images_dir.is_dir() {
+            list_files(&images_dir)?
+                .iter()
+                .filter_map(|file| file.file_name()?.to_str())
+                .map(|name| format!("{IMAGES_FOLDER}/{name}"))
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let pages: HashMap<_, _> = self
+            .pages
+            .iter()
+            .map(|(filename, page)| (filename.as_str(), page.as_str()))
+            .collect();
+        let mut seen_images = HashSet::new();
+        let mut images = Vec::new();
+        for filename in &files {
+            if let Some(page) = pages.get(filename.as_str()) {
+                for image in extract_image_references(page, filename) {
+                    if available.contains(&image) && seen_images.insert(image.clone()) {
+                        images.push(image);
+                    }
+                }
+            }
+        }
+        files.extend(images);
+        Ok(files)
     }
 }
 
@@ -506,20 +526,109 @@ fn built_page(pages: &[(String, String)], name: &str) -> Option<String> {
 }
 
 /// ExtractImageReferences
-fn extract_image_references(html: &str) -> Vec<String> {
-    static IMAGE_RE: OnceLock<Regex> = OnceLock::new();
-    let re = IMAGE_RE.get_or_init(|| {
-        Regex::new(r"(?i)images/([\w\-\.]+\.(?:png|jpe?g|gif|svg|webp|ico))").unwrap()
+fn extract_image_references(html: &str, page_filename: &str) -> Vec<String> {
+    static REFERENCES: OnceLock<Selector> = OnceLock::new();
+    static BASE: OnceLock<Selector> = OnceLock::new();
+    let selector = REFERENCES.get_or_init(|| {
+        Selector::parse("[src], [srcset], [poster], link[href], a, image, use, object[data]")
+            .unwrap()
     });
-
-    let mut found: Vec<String> = Vec::new();
-    for caps in re.captures_iter(html) {
-        let rel = format!("{IMAGES_FOLDER}/{}", &caps[1]);
-        if !found.iter().any(|known| known.eq_ignore_ascii_case(&rel)) {
-            found.push(rel);
+    let document = Html::parse_document(html);
+    let mut document_url = Url::parse("https://cubata.invalid/").unwrap();
+    document_url.set_path(page_filename);
+    let base = document
+        .select(BASE.get_or_init(|| Selector::parse("base[href]").unwrap()))
+        .next()
+        .and_then(|element| element.value().attr("href"))
+        .and_then(|href| document_url.join(href).ok())
+        .filter(|url| !matches!(url.scheme(), "data" | "javascript"))
+        .unwrap_or_else(|| document_url.clone());
+    if base.origin() != document_url.origin() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for element in document.select(selector) {
+        let mut urls: Vec<_> = ["src", "href", "poster", "data"]
+            .iter()
+            .filter_map(|attribute| element.value().attr(attribute))
+            .collect();
+        // SVG 1.1 uses namespaced href; SVG 2's plain href takes precedence.
+        if matches!(element.value().name(), "image" | "use" | "a")
+            && element.value().attr("href").is_none()
+        {
+            urls.extend(
+                element
+                    .value()
+                    .attrs()
+                    .filter(|(name, _)| matches!(*name, "href" | "xlink:href"))
+                    .map(|(_, url)| url),
+            );
+        }
+        if let Some(srcset) = element.value().attr("srcset") {
+            urls.extend(srcset_urls(srcset));
+        }
+        for url in urls {
+            if let Some(image) = local_image_path(url, &base) {
+                found.push(image);
+            }
         }
     }
     found
+}
+
+fn srcset_urls(mut srcset: &str) -> Vec<&str> {
+    let mut urls = Vec::new();
+    while !srcset.is_empty() {
+        srcset = srcset.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
+        let end = srcset
+            .find(|c: char| c.is_ascii_whitespace())
+            .unwrap_or(srcset.len());
+        let url = &srcset[..end];
+        urls.push(url.trim_end_matches(','));
+        srcset = &srcset[end..];
+        if !url.ends_with(',') {
+            // Skip descriptors; commas inside parentheses do not end a candidate.
+            let mut parentheses = 0usize;
+            let end = srcset.find(|c| match c {
+                '(' => {
+                    parentheses += 1;
+                    false
+                }
+                ')' => {
+                    parentheses = parentheses.saturating_sub(1);
+                    false
+                }
+                ',' => parentheses == 0,
+                _ => false,
+            });
+            srcset = end.map_or("", |end| &srcset[end + 1..]);
+        }
+    }
+    urls
+}
+
+fn local_image_path(url: &str, base: &Url) -> Option<String> {
+    let url = url.trim_matches(|c: char| c.is_ascii_whitespace());
+    let path = url.split(['?', '#']).next()?;
+    if url.is_empty() || path.starts_with("//") || path.split('/').next()?.contains(':') {
+        return None;
+    }
+    let resolved = base.join(url).ok()?;
+    if resolved.origin() != base.origin() {
+        return None;
+    }
+    let mut segments = resolved.path_segments()?;
+    let folder = percent_decode_str(segments.next()?).decode_utf8().ok()?;
+    let filename = percent_decode_str(segments.next()?).decode_utf8().ok()?;
+    if folder != IMAGES_FOLDER
+        || segments.next().is_some()
+        || filename.is_empty()
+        || filename.contains(['/', '\\'])
+        || filename.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(format!("{IMAGES_FOLDER}/{filename}"))
 }
 
 /// LoadFileContent
@@ -870,6 +979,7 @@ mod tests {
             "feed.xml".to_string(),
             "images/photo.png".to_string(),
             "index.html".to_string(),
+            "posts/01-10-2025-Oldest.html".to_string(),
             "posts/02-10-2025-Middle.html".to_string(),
             "posts/03-10-2025-Newest.html".to_string(),
         ];

@@ -141,13 +141,10 @@ impl NeocitiesUploader {
     pub async fn upload(&self, build_dir: &Path, relative_paths: Option<&[String]>) -> Result<()> {
         let files: Vec<(String, PathBuf)> = match relative_paths {
             Some(paths) => {
-                // Deduplicate case-insensitively, like the C# HashSet<string> comparer.
+                // Distinct asset names may differ only by case on the live site.
                 let mut requested: Vec<String> = Vec::new();
                 for path in paths {
-                    if !requested
-                        .iter()
-                        .any(|known| known.eq_ignore_ascii_case(path))
-                    {
+                    if !requested.contains(path) {
                         requested.push(path.clone());
                     }
                 }
