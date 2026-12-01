@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::build::Post;
 use crate::dates;
 use crate::html;
@@ -24,10 +26,14 @@ pub fn build_feed(
     website_link: &str,
 ) -> String {
     let mut feed = head.to_string();
+    let pages: HashMap<&str, &str> = pages
+        .iter()
+        .map(|(filename, page)| (filename.as_str(), page.as_str()))
+        .collect();
 
     for post in posts {
         let rel = format!("{POSTS_FOLDER}/{}", post.archive);
-        let Some((_, page)) = pages.iter().find(|(filename, _)| *filename == rel) else {
+        let Some(page) = pages.get(rel.as_str()) else {
             continue;
         };
 

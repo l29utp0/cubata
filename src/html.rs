@@ -202,21 +202,16 @@ pub fn finalize_page(
         let name = name.strip_suffix(".css").unwrap_or(name);
         format!("{prefix}style/{name}.css")
     });
-    let stylesheet_href = Arc::new(stylesheet_href);
-    let all_posts = Arc::new(posts.to_vec());
 
     let mut output: Vec<u8> = Vec::new();
     let mut ok = true;
     {
         let handlers = vec![
-            element!("link[rel=\"stylesheet\"]", {
-                let stylesheet_href = Arc::clone(&stylesheet_href);
-                move |el| {
-                    if let Some(href) = stylesheet_href.as_ref() {
-                        let _ = el.set_attribute("href", href);
-                    }
-                    Ok(())
+            element!("link[rel=\"stylesheet\"]", move |el| {
+                if let Some(href) = stylesheet_href.as_deref() {
+                    let _ = el.set_attribute("href", href);
                 }
+                Ok(())
             }),
             element!("rss", move |el| {
                 if rss_missing {
@@ -224,21 +219,12 @@ pub fn finalize_page(
                 }
                 Ok(())
             }),
-            element!("archive", {
-                let all_posts = Arc::clone(&all_posts);
-                move |el| {
-                    let count_attr = el.get_attribute("count").unwrap_or_default();
-                    let more = el.get_attribute("more");
-                    let built = archive_html(
-                        &all_posts,
-                        &count_attr,
-                        more.as_deref(),
-                        show_years,
-                        is_root,
-                    );
-                    el.replace(&built, ContentType::Html);
-                    Ok(())
-                }
+            element!("archive", move |el| {
+                let count_attr = el.get_attribute("count").unwrap_or_default();
+                let more = el.get_attribute("more");
+                let built = archive_html(posts, &count_attr, more.as_deref(), show_years, is_root);
+                el.replace(&built, ContentType::Html);
+                Ok(())
             }),
         ];
         let settings = handlers
