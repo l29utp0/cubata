@@ -12,10 +12,12 @@ comrak = { version = "0.29", default-features = false }
 lol_html = "3"
 percent-encoding = "2"
 regex = "1"
+rpassword = "7"
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
 scraper = { version = "0.29", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tempfile = "3"
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs"] }
 unicode-normalization = "0.1"
@@ -23,7 +25,6 @@ unicode-normalization = "0.1"
 [dev-dependencies]
 insta = { version = "1.49", default-features = false }
 roxmltree = "0.21"
-tempfile = "3"
 
 [profile.release]
 lto = true

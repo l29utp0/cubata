@@ -218,6 +218,8 @@ cubata --upload-config
 It is written to `~/.config/cubata/neocities.json` (`%USERPROFILE%\.config\cubata\neocities.json` on
 Windows) as `{"ApiKey": "…"}`. The key name is PascalCase so existing config files keep loading.
 If no key is stored, `--upload` stops before building and points you at `--upload-config`.
+Interactive entry hides the key; piped input is also supported. Config replacement is atomic,
+and Unix config files have owner-only permissions (`0600`) from creation.
 
 Then build and publish:
 
