@@ -1,11 +1,13 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Context, Result};
+use caseless::Caseless;
 use regex::Regex;
 use time::Date;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::html;
 use crate::markdown;
@@ -30,7 +32,6 @@ pub struct BuildOutput {
     pub recent_uploads: Vec<String>,
 }
 
-#[derive(Clone)]
 pub struct Post {
     /// output filename inside posts/, e.g. "03-10-2025.html"
     pub archive: String,
@@ -58,12 +59,14 @@ struct Zone<'a> {
     posts: Vec<Post>,
     built: Vec<(Post, PathBuf)>,
     drafts: Vec<Draft>,
+    output_names: HashSet<String>,
     pages: Vec<(String, String)>,
     rss: String,
     rss_website_link: String,
 }
 
 pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
+    paths::check_site_path(&opts.source, &opts.source)?;
     let mut zone = Zone {
         opts,
         header: String::new(),
@@ -73,6 +76,7 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         posts: Vec::new(),
         built: Vec::new(),
         drafts: Vec::new(),
+        output_names: HashSet::new(),
         pages: Vec::new(),
         rss: String::new(),
         rss_website_link: String::new(),
@@ -111,6 +115,10 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         }
     }
 
+    if !zone.drafts.iter().any(|draft| draft.output == "index.html") {
+        bail!("You don't have an index file in your top directory, this is a required file!");
+    }
+
     zone.finish_pages();
 
     let feed = if zone.rss.is_empty() {
@@ -119,7 +127,7 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         rss::build_feed(&zone.rss, &zone.posts, &zone.pages, &zone.rss_website_link)
     };
 
-    let recent_uploads = zone.recent_uploads();
+    let recent_uploads = zone.recent_uploads()?;
     let build_dir = write_output(opts, &zone.pages, &feed)?;
 
     Ok(BuildOutput {
@@ -136,13 +144,10 @@ impl<'a> Zone<'a> {
         }
 
         let images_dir = self.opts.source.join(IMAGES_FOLDER);
-        self.favicon = if images_dir.join(FAVICON_PNG).is_file() {
-            Some(FAVICON_PNG)
-        } else if images_dir.join(FAVICON_ICO).is_file() {
-            Some(FAVICON_ICO)
-        } else {
-            None
-        };
+        paths::check_site_path(&self.opts.source, &images_dir)?;
+        self.favicon = [FAVICON_PNG, FAVICON_ICO].into_iter().find(|name| {
+            fs::symlink_metadata(images_dir.join(name)).is_ok_and(|metadata| metadata.is_file())
+        });
         if self.favicon.is_none() {
             println!(
                 "WARNING: There's no favicon in your images folder; site will be built without one."
@@ -150,6 +155,7 @@ impl<'a> Zone<'a> {
         }
 
         let style_dir = self.opts.source.join(STYLE_FOLDER);
+        paths::check_site_path(&self.opts.source, &style_dir.join(STYLE_FILENAME))?;
         if !style_dir.is_dir() {
             bail!("You must have a style folder containing a style.css file.");
         }
@@ -158,6 +164,9 @@ impl<'a> Zone<'a> {
         }
 
         for file in files {
+            if !paths::is_valid_file_type(file) {
+                continue;
+            }
             let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
@@ -282,14 +291,14 @@ impl<'a> Zone<'a> {
         }
 
         let output_name = if is_root {
-            extract_post_filename(stem)
+            paths::root_page_filename(stem)
         } else {
             format!("{POSTS_FOLDER}/{}", extract_post_filename(stem))
         };
         if self
             .drafts
             .iter()
-            .any(|draft| draft.output.eq_ignore_ascii_case(&output_name))
+            .any(|draft| caseless::canonical_caseless_match_str(&draft.output, &output_name))
         {
             println!(
                 "WARNING: '{}' maps to '{}', which is already in use; skipping it.",
@@ -337,6 +346,12 @@ impl<'a> Zone<'a> {
         });
         self.posts = built.into_iter().map(|(post, _)| post).collect();
 
+        let post_indices: HashMap<&str, usize> = self
+            .posts
+            .iter()
+            .enumerate()
+            .map(|(index, post)| (post.archive.as_str(), index))
+            .collect();
         let drafts = std::mem::take(&mut self.drafts);
         let mut pages = Vec::with_capacity(drafts.len());
         for draft in drafts {
@@ -346,6 +361,11 @@ impl<'a> Zone<'a> {
                 draft.date,
                 &draft.content,
                 draft.is_root,
+                draft
+                    .output
+                    .strip_prefix("posts/")
+                    .and_then(|archive| post_indices.get(archive))
+                    .copied(),
             );
             pages.push((draft.output, page));
         }
@@ -360,6 +380,7 @@ impl<'a> Zone<'a> {
         date: Option<Date>,
         content: &str,
         is_root: bool,
+        post_index: Option<usize>,
     ) -> String {
         let prefix = if is_root { "./" } else { "../" };
 
@@ -391,16 +412,22 @@ impl<'a> Zone<'a> {
         page.push_str("<article id=\"content\">\n");
 
         if !is_root && !stem.contains("_None") {
-            page.push_str(&format!("<h1>{}</h1>\n", rss::escape_xml(title)));
+            page.push_str(&format!(
+                "<h1 data-cubata-generated=\"title\">{}</h1>\n",
+                rss::escape_xml(title)
+            ));
             if let Some(date) = date {
-                page.push_str(&format!("<h4>{}</h4>\n", crate::dates::display(date)));
+                page.push_str(&format!(
+                    "<h4 data-cubata-generated=\"date\">{}</h4>\n",
+                    crate::dates::display(date)
+                ));
             }
         }
 
         page.push_str(&replace_relative_paths(content, is_root));
 
-        if !is_root {
-            page.push_str(&self.post_navigation(stem));
+        if let Some(index) = post_index {
+            page.push_str(&self.post_navigation(index));
         }
 
         page.push_str("</article>\n");
@@ -420,20 +447,14 @@ impl<'a> Zone<'a> {
         )
     }
 
-    /// BuildPostNavigation. Looks the post up by output filename instead of title
-    /// (the original used postTitles.IndexOf(title), which mismatches on duplicate titles).
-    fn post_navigation(&self, stem: &str) -> String {
-        let archive = extract_post_filename(stem);
-        let Some(index) = self.posts.iter().position(|p| p.archive == archive) else {
-            return String::new();
-        };
-
+    /// BuildPostNavigation. The index comes from the sorted post list.
+    fn post_navigation(&self, index: usize) -> String {
         let mut nav = String::from("<nav id=\"nextprev\">");
 
         if index + 1 < self.posts.len() {
             nav.push_str(&format!(
                 "<a href=\"./{}\">« Anterior</a> | ",
-                rss::escape_xml(&self.posts[index + 1].archive)
+                paths::url_path_segment(&self.posts[index + 1].archive)
             ));
         }
 
@@ -442,7 +463,7 @@ impl<'a> Zone<'a> {
         if index > 0 {
             nav.push_str(&format!(
                 " | <a href=\"./{}\">Próximo »</a>",
-                rss::escape_xml(&self.posts[index - 1].archive)
+                paths::url_path_segment(&self.posts[index - 1].archive)
             ));
         }
 
@@ -451,27 +472,18 @@ impl<'a> Zone<'a> {
     }
 
     /// The --recent upload set from ProcessZone's tail.
-    fn recent_uploads(&self) -> Vec<String> {
+    fn recent_uploads(&self) -> Result<Vec<String>> {
         let mut files: Vec<String> = Vec::new();
-        let mut images: Vec<String> = Vec::new();
 
-        for post in self.posts.iter().take(self.opts.recent_count) {
+        // The older boundary post needs its updated link to the newly uploaded posts.
+        for post in self
+            .posts
+            .iter()
+            .take(self.opts.recent_count.saturating_add(1))
+        {
             let rel = format!("{POSTS_FOLDER}/{}", post.archive);
-            files.push(rel.clone());
-
-            if let Some((_, page)) = self.pages.iter().find(|(name, _)| *name == rel) {
-                for image in extract_image_references(page) {
-                    if !images
-                        .iter()
-                        .any(|known| known.eq_ignore_ascii_case(&image))
-                    {
-                        images.push(image);
-                    }
-                }
-            }
+            files.push(rel);
         }
-
-        files.extend(images);
 
         if self.opts.include_index {
             if let Some(out) = built_page(&self.pages, INDEX_FILENAME) {
@@ -492,7 +504,34 @@ impl<'a> Zone<'a> {
             files.push(RSS_FEED_FILE.to_string());
         }
 
-        files
+        let images_dir = self.opts.source.join(IMAGES_FOLDER);
+        let available: HashSet<String> = if images_dir.is_dir() {
+            list_files(&images_dir)?
+                .iter()
+                .filter_map(|file| file.file_name()?.to_str())
+                .map(|name| format!("{IMAGES_FOLDER}/{name}"))
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let pages: HashMap<_, _> = self
+            .pages
+            .iter()
+            .map(|(filename, page)| (filename.as_str(), page.as_str()))
+            .collect();
+        let mut seen_images = HashSet::new();
+        let mut images = Vec::new();
+        for filename in &files {
+            if let Some(page) = pages.get(filename.as_str()) {
+                for image in extract_image_references(page, filename) {
+                    if available.contains(&image) && seen_images.insert(image.clone()) {
+                        images.push(image);
+                    }
+                }
+            }
+        }
+        files.extend(images);
+        Ok(files)
     }
 }
 
@@ -506,20 +545,109 @@ fn built_page(pages: &[(String, String)], name: &str) -> Option<String> {
 }
 
 /// ExtractImageReferences
-fn extract_image_references(html: &str) -> Vec<String> {
-    static IMAGE_RE: OnceLock<Regex> = OnceLock::new();
-    let re = IMAGE_RE.get_or_init(|| {
-        Regex::new(r"(?i)images/([\w\-\.]+\.(?:png|jpe?g|gif|svg|webp|ico))").unwrap()
+fn extract_image_references(html: &str, page_filename: &str) -> Vec<String> {
+    static REFERENCES: OnceLock<Selector> = OnceLock::new();
+    static BASE: OnceLock<Selector> = OnceLock::new();
+    let selector = REFERENCES.get_or_init(|| {
+        Selector::parse("[src], [srcset], [poster], link[href], a, image, use, object[data]")
+            .unwrap()
     });
-
-    let mut found: Vec<String> = Vec::new();
-    for caps in re.captures_iter(html) {
-        let rel = format!("{IMAGES_FOLDER}/{}", &caps[1]);
-        if !found.iter().any(|known| known.eq_ignore_ascii_case(&rel)) {
-            found.push(rel);
+    let document = Html::parse_document(html);
+    let mut document_url = Url::parse("https://cubata.invalid/").unwrap();
+    document_url.set_path(page_filename);
+    let base = document
+        .select(BASE.get_or_init(|| Selector::parse("base[href]").unwrap()))
+        .next()
+        .and_then(|element| element.value().attr("href"))
+        .and_then(|href| document_url.join(href).ok())
+        .filter(|url| !matches!(url.scheme(), "data" | "javascript"))
+        .unwrap_or_else(|| document_url.clone());
+    if base.origin() != document_url.origin() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for element in document.select(selector) {
+        let mut urls: Vec<_> = ["src", "href", "poster", "data"]
+            .iter()
+            .filter_map(|attribute| element.value().attr(attribute))
+            .collect();
+        // SVG 1.1 uses namespaced href; SVG 2's plain href takes precedence.
+        if matches!(element.value().name(), "image" | "use" | "a")
+            && element.value().attr("href").is_none()
+        {
+            urls.extend(
+                element
+                    .value()
+                    .attrs()
+                    .filter(|(name, _)| matches!(*name, "href" | "xlink:href"))
+                    .map(|(_, url)| url),
+            );
+        }
+        if let Some(srcset) = element.value().attr("srcset") {
+            urls.extend(srcset_urls(srcset));
+        }
+        for url in urls {
+            if let Some(image) = local_image_path(url, &base) {
+                found.push(image);
+            }
         }
     }
     found
+}
+
+fn srcset_urls(mut srcset: &str) -> Vec<&str> {
+    let mut urls = Vec::new();
+    while !srcset.is_empty() {
+        srcset = srcset.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
+        let end = srcset
+            .find(|c: char| c.is_ascii_whitespace())
+            .unwrap_or(srcset.len());
+        let url = &srcset[..end];
+        urls.push(url.trim_end_matches(','));
+        srcset = &srcset[end..];
+        if !url.ends_with(',') {
+            // Skip descriptors; commas inside parentheses do not end a candidate.
+            let mut parentheses = 0usize;
+            let end = srcset.find(|c| match c {
+                '(' => {
+                    parentheses += 1;
+                    false
+                }
+                ')' => {
+                    parentheses = parentheses.saturating_sub(1);
+                    false
+                }
+                ',' => parentheses == 0,
+                _ => false,
+            });
+            srcset = end.map_or("", |end| &srcset[end + 1..]);
+        }
+    }
+    urls
+}
+
+fn local_image_path(url: &str, base: &Url) -> Option<String> {
+    let url = url.trim_matches(|c: char| c.is_ascii_whitespace());
+    let path = url.split(['?', '#']).next()?;
+    if url.is_empty() || path.starts_with("//") || path.split('/').next()?.contains(':') {
+        return None;
+    }
+    let resolved = base.join(url).ok()?;
+    if resolved.origin() != base.origin() {
+        return None;
+    }
+    let mut segments = resolved.path_segments()?;
+    let folder = percent_decode_str(segments.next()?).decode_utf8().ok()?;
+    let filename = percent_decode_str(segments.next()?).decode_utf8().ok()?;
+    if folder != IMAGES_FOLDER
+        || segments.next().is_some()
+        || filename.is_empty()
+        || filename.contains(['/', '\\'])
+        || filename.chars().any(char::is_control)
+    {
+        return None;
+    }
+    Some(format!("{IMAGES_FOLDER}/{filename}"))
 }
 
 /// LoadFileContent
@@ -535,7 +663,7 @@ fn load_file_content(path: &Path, warn_missing_content: bool) -> String {
         ".md" | ".txt" => {
             let source =
                 fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-            Ok(markdown::render(&markdown::rewrite_relative_links(&source)))
+            Ok(markdown::render(&source))
         }
         _ => Ok(String::new()),
     })();
@@ -562,7 +690,19 @@ fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Resul
 
     let build_dir = parent.join(format!("{zone_name}-built"));
     println!("Output directory: {}", build_dir.display());
+    paths::check_site_path(&build_dir, &build_dir)?;
     fs::create_dir_all(&build_dir)?;
+
+    // Reject linked output directories and pages before copying or replacing files.
+    for directory in [IMAGES_FOLDER, STYLE_FOLDER, POSTS_FOLDER] {
+        paths::check_site_path(&build_dir, &build_dir.join(directory))?;
+    }
+    for (filename, _) in pages {
+        paths::check_site_path(&build_dir, &build_dir.join(filename))?;
+    }
+    if !feed.is_empty() {
+        paths::check_site_path(&build_dir, &build_dir.join(RSS_FEED_FILE))?;
+    }
 
     copy_flat(&source.join(IMAGES_FOLDER), &build_dir.join(IMAGES_FOLDER))?;
     copy_flat(&source.join(STYLE_FOLDER), &build_dir.join(STYLE_FOLDER))?;
@@ -570,6 +710,7 @@ fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Resul
     fs::create_dir_all(build_dir.join(POSTS_FOLDER))?;
     for (filename, html) in pages {
         let target = build_dir.join(filename);
+        paths::check_site_path(&build_dir, &target)?;
         if let Some(dir) = target.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -577,6 +718,7 @@ fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Resul
     }
 
     if !feed.is_empty() {
+        paths::check_site_path(&build_dir, &build_dir.join(RSS_FEED_FILE))?;
         fs::write(
             build_dir.join(RSS_FEED_FILE),
             format!("{feed}</channel>\n</rss>"),
@@ -591,19 +733,29 @@ fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Resul
 }
 
 fn copy_flat(from: &Path, to: &Path) -> Result<()> {
+    paths::check_site_path(from, from)?;
+    paths::check_site_path(to, to)?;
     if !from.is_dir() {
         return Ok(());
     }
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
-        let path = entry?.path();
-        if !path.is_file() || is_hidden(&path) {
+        let entry = entry?;
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            println!("WARNING: Skipping symbolic link '{}'.", path.display());
+            continue;
+        }
+        if !kind.is_file() || is_hidden(&path) {
             continue;
         }
         let Some(name) = path.file_name() else {
             continue;
         };
-        fs::copy(&path, to.join(name)).with_context(|| format!("copying {}", path.display()))?;
+        let target = to.join(name);
+        paths::check_site_path(to, &target)?;
+        fs::copy(&path, &target).with_context(|| format!("copying {}", path.display()))?;
     }
     Ok(())
 }
@@ -611,8 +763,14 @@ fn copy_flat(from: &Path, to: &Path) -> Result<()> {
 fn list_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-        let path = entry?.path();
-        if !path.is_file() || is_hidden(&path) {
+        let entry = entry?;
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            println!("WARNING: Skipping symbolic link '{}'.", path.display());
+            continue;
+        }
+        if !kind.is_file() || is_hidden(&path) {
             continue;
         }
         files.push(path);
@@ -624,8 +782,9 @@ fn list_files(dir: &Path) -> Result<Vec<PathBuf>> {
 fn list_dirs(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut dirs = Vec::new();
     for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-        let path = entry?.path();
-        if !path.is_dir() || is_hidden(&path) {
+        let entry = entry?;
+        let path = entry.path();
+        if !entry.file_type()?.is_dir() || is_hidden(&path) {
             continue;
         }
         dirs.push(path);
@@ -752,7 +911,7 @@ mod tests {
         run(&site);
 
         let post = site.read_built("posts/03-10-2025.html");
-        assert!(post.contains("<h1>One</h1>"));
+        assert!(post.contains("<h1 data-cubata-generated=\"title\">One</h1>"));
         assert!(!post.contains("Second."));
     }
 
@@ -781,8 +940,8 @@ mod tests {
 
         let post = site.read_built("posts/03-10-2025-Hello-World.html");
         assert!(post.contains("<title>Hello World</title>"));
-        assert!(post.contains("<h1>Hello World</h1>"));
-        assert!(post.contains("<h4>3 outubro 2025</h4>"));
+        assert!(post.contains("<h1 data-cubata-generated=\"title\">Hello World</h1>"));
+        assert!(post.contains("<h4 data-cubata-generated=\"date\">3 outubro 2025</h4>"));
         assert!(post.contains("<a href=\"./02-10-2025-Older.html\">« Anterior</a>"));
         assert!(post.contains("<a href=\"../index.html\">Início</a>"));
         assert!(!post.contains("Próximo »"));
@@ -802,10 +961,10 @@ mod tests {
         run(&site);
 
         let exact = site.read_built("posts/04-10-2025.html");
-        assert!(exact.contains("<h1>Exact Title</h1>"));
+        assert!(exact.contains("<h1 data-cubata-generated=\"title\">Exact Title</h1>"));
 
         let no_heading = site.read_built("posts/05-10-2025-notes.html");
-        assert!(!no_heading.contains("<h1>"));
+        assert!(!no_heading.contains("<h1 data-cubata-generated=\"title\">"));
     }
 
     #[test]
@@ -870,6 +1029,7 @@ mod tests {
             "feed.xml".to_string(),
             "images/photo.png".to_string(),
             "index.html".to_string(),
+            "posts/01-10-2025-Oldest.html".to_string(),
             "posts/02-10-2025-Middle.html".to_string(),
             "posts/03-10-2025-Newest.html".to_string(),
         ];
@@ -966,15 +1126,15 @@ mod tests {
         let newer = site.read_built("posts/04-10-2025-C&D.html");
         assert!(newer.contains("<title>C&amp;D</title>"));
         assert!(newer.contains("<h1>C&amp;D</h1>"));
-        assert!(newer.contains("href=\"./03-10-2025-A&amp;B.html\""));
+        assert!(newer.contains("href=\"./03-10-2025-A%26B.html\""));
 
         let index = site.read_built("index.html");
         assert!(index.contains("» C&amp;D"));
         assert!(index.contains("» A&amp;B"));
-        assert!(index.contains("href=\"./posts/03-10-2025-A&amp;B.html\""));
+        assert!(index.contains("href=\"./posts/03-10-2025-A%26B.html\""));
 
         let feed = site.read_built("feed.xml");
-        assert!(feed.contains("posts/03-10-2025-A&amp;B.html"));
+        assert!(feed.contains("posts/03-10-2025-A%26B.html"));
     }
 
     #[test]

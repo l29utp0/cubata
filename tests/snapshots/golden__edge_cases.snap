@@ -18,17 +18,17 @@ expression: "fixture_output(\"edge-cases\")"
 </header>
 <article id="content">
 <h1><a aria-hidden="true" class="anchor" href="#everything" id="everything"></a>Everything</h1>
-<p><div id="postlistdiv">
+<div id="postlistdiv">
 <h3>2024</h3>
 <ul>
 <li>07-03-2024 <a href="./posts/07-03-2024-Case.html">» Case</a></li>
 <li>03-03-2024 <a href="./posts/03-03-2024-deep.html">» Deep</a></li>
 <li>02-03-2024 <a href="./posts/02-03-2024.html">» A</a></li>
 <li>01-03-2024 <a href="./posts/01-03-2024.html">» None</a></li>
-<li>29-02-2024 <a href="./posts/29-02-2024-A&amp;B.html">» A&amp;B</a></li>
+<li>29-02-2024 <a href="./posts/29-02-2024-A%26B.html">» A&amp;B</a></li>
 </ul>
 </div>
-</p>
+
 </article>
 <footer id="footer">
 
@@ -71,7 +71,8 @@ expression: "fixture_output(\"edge-cases\")"
 
 	<item>
 		<title>None</title>
-		<description><![CDATA[<pre>    keep these spaces
+		<description><![CDATA[<h1>Own heading</h1>
+<pre>    keep these spaces
       and these
 </pre>]]></description>
 		<link>https://example.com/blog/posts/01-03-2024.html</link>
@@ -82,7 +83,7 @@ expression: "fixture_output(\"edge-cases\")"
 		<title>A&amp;B</title>
 		<description><![CDATA[<p>A valid leap day, with <strong>Café &amp; Chá</strong>.</p>
 <p class="edge" title="]]&gt;">Literal CDATA terminator in an attribute.</p>]]></description>
-		<link>https://example.com/blog/posts/29-02-2024-A&amp;B.html</link>
+		<link>https://example.com/blog/posts/29-02-2024-A%26B.html</link>
 		<pubDate>Thu, 29 Feb 2024 00:00:00 +0000</pubDate>
 	</item>
 
@@ -104,14 +105,14 @@ expression: "fixture_output(\"edge-cases\")"
 </header>
 <article id="content">
 <h1><a aria-hidden="true" class="anchor" href="#café--chá" id="café--chá"></a>Café &amp; Chá</h1>
-<p><div id="postlistdiv">
+<div id="postlistdiv">
 <ul>
 <li>07-03-2024 <a href="./posts/07-03-2024-Case.html">» Case</a></li>
 <li>03-03-2024 <a href="./posts/03-03-2024-deep.html">» Deep</a></li>
 <li class="moreposts"><a href="./archive.html">+++</a></li>
 </ul>
 </div>
-</p>
+
 </article>
 <footer id="footer">
 
@@ -139,7 +140,7 @@ expression: "fixture_output(\"edge-cases\")"
     keep these spaces
       and these
 </pre>
-<nav id="nextprev"><a href="./29-02-2024-A&amp;B.html">« Anterior</a> | <a href="../index.html">Início</a> | <a href="./02-03-2024.html">Próximo »</a></nav>
+<nav id="nextprev"><a href="./29-02-2024-A%26B.html">« Anterior</a> | <a href="../index.html">Início</a> | <a href="./02-03-2024.html">Próximo »</a></nav>
 </article>
 <footer id="footer">
 
@@ -162,8 +163,8 @@ expression: "fixture_output(\"edge-cases\")"
 <nav><a href="../index.html">Home</a></nav>
 </header>
 <article id="content">
-<h1>A</h1>
-<h4>2 março 2024</h4>
+<h1 data-cubata-generated="title">A</h1>
+<h4 data-cubata-generated="date">2 março 2024</h4>
 <p>Chosen post at the dated-only URL.</p>
 <nav id="nextprev"><a href="./01-03-2024.html">« Anterior</a> | <a href="../index.html">Início</a> | <a href="./03-03-2024-deep.html">Próximo »</a></nav>
 </article>
@@ -188,8 +189,8 @@ expression: "fixture_output(\"edge-cases\")"
 <nav><a href="../index.html">Home</a></nav>
 </header>
 <article id="content">
-<h1>Deep</h1>
-<h4>3 março 2024</h4>
+<h1 data-cubata-generated="title">Deep</h1>
+<h4 data-cubata-generated="date">3 março 2024</h4>
 <p><a href="/index.html#top">Go home</a>.</p>
 <nav id="nextprev"><a href="./02-03-2024.html">« Anterior</a> | <a href="../index.html">Início</a> | <a href="./07-03-2024-Case.html">Próximo »</a></nav>
 </article>
@@ -214,8 +215,8 @@ expression: "fixture_output(\"edge-cases\")"
 <nav><a href="../index.html">Home</a></nav>
 </header>
 <article id="content">
-<h1>Case</h1>
-<h4>7 março 2024</h4>
+<h1 data-cubata-generated="title">Case</h1>
+<h4 data-cubata-generated="date">7 março 2024</h4>
 <p>Case preserved from the first directory.</p>
 <nav id="nextprev"><a href="./03-03-2024-deep.html">« Anterior</a> | <a href="../index.html">Início</a></nav>
 </article>
@@ -240,8 +241,8 @@ expression: "fixture_output(\"edge-cases\")"
 <nav><a href="../index.html">Home</a></nav>
 </header>
 <article id="content">
-<h1>A&amp;B</h1>
-<h4>29 fevereiro 2024</h4>
+<h1 data-cubata-generated="title">A&amp;B</h1>
+<h4 data-cubata-generated="date">29 fevereiro 2024</h4>
 <p>A valid leap day, with <strong>Café &amp; Chá</strong>.</p>
 <p class="edge" title="]]>">Literal CDATA terminator in an attribute.</p>
 <nav id="nextprev"><a href="../index.html">Início</a> | <a href="./01-03-2024.html">Próximo »</a></nav>

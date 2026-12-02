@@ -1,7 +1,8 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
-use lol_html::{element, html_content::ContentType, HtmlRewriter, Settings};
+use lol_html::{doc_text, element, end_tag, html_content::ContentType, HtmlRewriter, Settings};
 use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
 
@@ -41,81 +42,46 @@ pub struct Chrome {
 /// ExtractRssData, removing the custom tags from the markup.
 pub fn process_chrome(content: &str) -> Chrome {
     let doc = Html::parse_document(content);
+    let stylesheet = doc
+        .select(&Selector::parse("style").expect("valid style selector"))
+        .enumerate()
+        .find_map(|(index, element)| {
+            let name = element.text().collect::<String>().trim().to_string();
+            is_stylesheet_directive(&name).then_some((index, name))
+        });
+    let directive_index = stylesheet.as_ref().map(|(index, _)| *index);
     let scan = ChromeScan {
         rss_title: text_of(&doc, "rss-title"),
         rss_description: text_of(&doc, "rss-description"),
         rss_link: text_of(&doc, "rss-link"),
         rss_language: text_of(&doc, "rss-language"),
         rss_ttl: text_of(&doc, "rss-ttl"),
-        custom_style: text_of(&doc, "style")
-            .map(|text| text.trim().to_string())
-            .filter(|text| is_stylesheet_directive(text)),
+        custom_style: stylesheet.map(|(_, name)| name),
     };
 
-    let strip_meta = Arc::new(
-        scan.rss_title.is_some() && scan.rss_description.is_some() && scan.rss_link.is_some(),
-    );
-    let strip_style = Arc::new(scan.custom_style.is_some());
-    let style_removed = Arc::new(AtomicBool::new(false));
+    let strip_meta =
+        scan.rss_title.is_some() && scan.rss_description.is_some() && scan.rss_link.is_some();
+    let mut style_index = 0;
 
     let mut output: Vec<u8> = Vec::new();
     let mut ok = true;
     {
         let handlers = vec![
-            element!("rss-title", {
-                let strip = Arc::clone(&strip_meta);
+            element!(
+                "rss-title, rss-description, rss-link, rss-language, rss-ttl",
                 move |el| {
-                    if *strip {
+                    if strip_meta {
                         el.remove();
                     }
                     Ok(())
                 }
-            }),
-            element!("rss-description", {
-                let strip = Arc::clone(&strip_meta);
-                move |el| {
-                    if *strip {
-                        el.remove();
-                    }
-                    Ok(())
+            ),
+            element!("style", move |el| {
+                if Some(style_index) == directive_index {
+                    el.remove();
                 }
-            }),
-            element!("rss-link", {
-                let strip = Arc::clone(&strip_meta);
-                move |el| {
-                    if *strip {
-                        el.remove();
-                    }
-                    Ok(())
-                }
-            }),
-            element!("rss-language", {
-                let strip = Arc::clone(&strip_meta);
-                move |el| {
-                    if *strip {
-                        el.remove();
-                    }
-                    Ok(())
-                }
-            }),
-            element!("rss-ttl", {
-                let strip = Arc::clone(&strip_meta);
-                move |el| {
-                    if *strip {
-                        el.remove();
-                    }
-                    Ok(())
-                }
-            }),
-            element!("style", {
-                let strip_style = Arc::clone(&strip_style);
-                let style_removed = Arc::clone(&style_removed);
-                move |el| {
-                    if *strip_style && !style_removed.swap(true, Ordering::SeqCst) {
-                        el.remove();
-                    }
-                    Ok(())
-                }
+                style_index += 1;
+                Ok(())
             }),
         ];
         let settings = handlers
@@ -139,7 +105,7 @@ pub fn process_chrome(content: &str) -> Chrome {
         };
     }
 
-    let html = strip_implied_document(&String::from_utf8_lossy(&output), content);
+    let html = String::from_utf8_lossy(&output).into_owned();
     Chrome {
         html: drop_empty_paragraphs(html),
         scan,
@@ -165,26 +131,6 @@ fn drop_empty_paragraphs(html: String) -> String {
     re.replace_all(&html, "").into_owned()
 }
 
-/// `lol_html` serialises a fragment as a document, adding
-/// `<html><head></head><body>` around it. Drop that wrapper when the author's
-/// file was itself a fragment.
-fn strip_implied_document(html: &str, original: &str) -> String {
-    let start = original.trim_start().to_ascii_lowercase();
-    if start.starts_with("<html") || start.starts_with("<!doctype") {
-        return html.to_string();
-    }
-
-    const OPEN: &str = "<html><head></head><body>";
-    const CLOSE: &str = "</body></html>";
-    match html.strip_prefix(OPEN) {
-        Some(rest) => match rest.strip_suffix(CLOSE) {
-            Some(inner) => inner.to_string(),
-            None => html.to_string(),
-        },
-        None => html.to_string(),
-    }
-}
-
 // ------------------------------------------------------------------- final page
 
 /// ProcessCustomStylesheet + <rss> removal + ProcessArchiveTags.
@@ -202,13 +148,69 @@ pub fn finalize_page(
         let name = name.strip_suffix(".css").unwrap_or(name);
         format!("{prefix}style/{name}.css")
     });
-    let stylesheet_href = Arc::new(stylesheet_href);
-    let all_posts = Arc::new(posts.to_vec());
+
+    // Archive lists are blocks: unwrap a bare Markdown paragraph, but retain
+    // attributes and surrounding content by changing other wrappers to divs.
+    let doc = Html::parse_document(page);
+    let archives = Selector::parse("archive").expect("valid archive selector");
+    let mut paragraphs = doc
+        .select(&Selector::parse("p").expect("valid paragraph selector"))
+        .map(|paragraph| {
+            paragraph.select(&archives).next().map(|_| {
+                paragraph.value().attrs().next().is_none()
+                    && paragraph.children().all(|child| {
+                        if let Some(element) = ElementRef::wrap(child) {
+                            element.value().name() == "archive"
+                        } else {
+                            child
+                                .value()
+                                .as_text()
+                                .is_some_and(|text| text.trim().is_empty())
+                                || child.value().as_comment().is_some()
+                        }
+                    })
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter();
+
+    // Archive lists are blocks: unwrap a bare Markdown paragraph, but retain
+    // attributes and surrounding content by changing other wrappers to divs.
+    let doc = Html::parse_document(page);
+    let archives = Selector::parse("archive").expect("valid archive selector");
+    let mut paragraphs = doc
+        .select(&Selector::parse("p").expect("valid paragraph selector"))
+        .map(|paragraph| {
+            paragraph.select(&archives).next().map(|_| {
+                paragraph.value().attrs().next().is_none()
+                    && paragraph.children().all(|child| {
+                        if let Some(element) = ElementRef::wrap(child) {
+                            element.value().name() == "archive"
+                        } else {
+                            child
+                                .value()
+                                .as_text()
+                                .is_some_and(|text| text.trim().is_empty())
+                                || child.value().as_comment().is_some()
+                        }
+                    })
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter();
 
     let mut output: Vec<u8> = Vec::new();
     let mut ok = true;
     {
         let handlers = vec![
+            element!("p", move |el| {
+                match paragraphs.next().flatten() {
+                    Some(true) => el.remove_and_keep_content(),
+                    Some(false) => el.set_tag_name("div")?,
+                    None => {}
+                }
+                Ok(())
+            }),
             element!("link[rel=\"stylesheet\"]", {
                 let stylesheet_href = Arc::clone(&stylesheet_href);
                 move |el| {
@@ -217,6 +219,13 @@ pub fn finalize_page(
                     }
                     Ok(())
                 }
+                Ok(())
+            }),
+            element!("link[rel=\"stylesheet\"]", move |el| {
+                if let Some(href) = stylesheet_href.as_deref() {
+                    let _ = el.set_attribute("href", href);
+                }
+                Ok(())
             }),
             element!("rss", move |el| {
                 if rss_missing {
@@ -224,21 +233,12 @@ pub fn finalize_page(
                 }
                 Ok(())
             }),
-            element!("archive", {
-                let all_posts = Arc::clone(&all_posts);
-                move |el| {
-                    let count_attr = el.get_attribute("count").unwrap_or_default();
-                    let more = el.get_attribute("more");
-                    let built = archive_html(
-                        &all_posts,
-                        &count_attr,
-                        more.as_deref(),
-                        show_years,
-                        is_root,
-                    );
-                    el.replace(&built, ContentType::Html);
-                    Ok(())
-                }
+            element!("archive", move |el| {
+                let count_attr = el.get_attribute("count").unwrap_or_default();
+                let more = el.get_attribute("more");
+                let built = archive_html(posts, &count_attr, more.as_deref(), show_years, is_root);
+                el.replace(&built, ContentType::Html);
+                Ok(())
             }),
         ];
         let settings = handlers
@@ -300,7 +300,7 @@ fn archive_html(
                 out.push_str(&format!(
                     "<li>{} <a href=\"./posts/{}\">» {}</a></li>\n",
                     dates::short(post.date),
-                    escape_xml(&post.archive),
+                    crate::paths::url_path_segment(&post.archive),
                     escape_xml(&post.title)
                 ));
                 emitted += 1;
@@ -324,7 +324,7 @@ fn archive_html(
             out.push_str(&format!(
                 "<li>{} <a href=\"./posts/{}\">» {}</a></li>\n",
                 dates::short(post.date),
-                escape_xml(&post.archive),
+                crate::paths::url_path_segment(&post.archive),
                 escape_xml(&post.title)
             ));
             emitted += 1;
@@ -356,13 +356,16 @@ pub fn extract_post_description(page_html: &str) -> Option<String> {
         if let Some(el) = ElementRef::wrap(child) {
             let name = el.value().name();
             let id = el.value().id();
-            let skip = name == "h1" || name == "h4" || (name == "nav" && id == Some("nextprev"));
+            let generated = el.value().attr("data-cubata-generated");
+            let skip = (name == "h1" && generated == Some("title"))
+                || (name == "h4" && generated == Some("date"))
+                || (name == "nav" && id == Some("nextprev"));
             if skip {
                 continue;
             }
             out.push_str(&el.html());
         } else if let Some(text) = child.value().as_text() {
-            out.push_str(&text.text);
+            out.push_str(&escape_xml(&text.text));
         }
     }
 
@@ -371,7 +374,7 @@ pub fn extract_post_description(page_html: &str) -> Option<String> {
 
 // ----------------------------------------------------------- html-file ingestion
 
-/// LoadFileContent's html branch: take #content and strip leading indentation.
+/// LoadFileContent's html branch: extract #content, or use the input as a fragment.
 pub fn strip_content_indent(raw: &str, warn_missing: bool) -> String {
     let doc = Html::parse_document(raw);
     let inner = match select_first(&doc, "#content") {
@@ -380,34 +383,55 @@ pub fn strip_content_indent(raw: &str, warn_missing: bool) -> String {
             if warn_missing {
                 println!("WARNING: no '#content' element found; using the whole document.");
             }
-            format!("{}\n", doc.html())
+            Html::parse_fragment(raw).root_element().inner_html()
         }
     };
 
     dedent_outside_pre(&inner)
 }
 
-/// Remove the left margin from markup without touching `<pre>`/`<textarea>`
-/// contents, where leading whitespace is significant.
+/// Remove line indentation from text outside whitespace-sensitive elements.
+/// Let the HTML tokenizer distinguish tags from comments, attributes, and raw text.
 fn dedent_outside_pre(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut depth = 0i32;
-
-    for line in html.split_inclusive('\n') {
-        let lower = line.to_ascii_lowercase();
-        let opens = lower.matches("<pre").count() + lower.matches("<textarea").count();
-        let closes = lower.matches("</pre").count() + lower.matches("</textarea").count();
-
-        if depth > 0 {
-            out.push_str(line);
-        } else {
-            out.push_str(line.trim_start_matches([' ', '\t']));
-        }
-
-        depth = (depth + opens as i32 - closes as i32).max(0);
+    let protected = Rc::new(Cell::new(0usize));
+    let element_depth = Rc::clone(&protected);
+    let mut line_start = false;
+    let settings = Settings::new()
+        .append_element_content_handler(element!("pre, textarea, script, style", move |element| {
+            element_depth.set(element_depth.get() + 1);
+            let depth = Rc::clone(&element_depth);
+            element.on_end_tag(end_tag!(move |_| {
+                depth.set(depth.get() - 1);
+                Ok(())
+            }))
+        }))
+        .append_document_content_handler(doc_text!(move |chunk| {
+            if protected.get() == 0 {
+                let mut text = String::with_capacity(chunk.as_str().len());
+                for character in chunk.as_str().chars() {
+                    if line_start && matches!(character, ' ' | '\t') {
+                        continue;
+                    }
+                    text.push(character);
+                    line_start = character == '\n';
+                }
+                chunk.replace(&text, ContentType::Html);
+            }
+            if chunk.last_in_text_node() {
+                line_start = false;
+            }
+            Ok(())
+        }));
+    let mut output = Vec::new();
+    let mut rewriter = HtmlRewriter::new(settings, |chunk: &[u8]| output.extend_from_slice(chunk));
+    if rewriter
+        .write(html.trim_start_matches([' ', '\t']).as_bytes())
+        .is_err()
+        || rewriter.end().is_err()
+    {
+        return html.to_string();
     }
-
-    out
+    String::from_utf8_lossy(&output).into_owned()
 }
 
 // ------------------------------------------------------------------ rss head
@@ -543,12 +567,10 @@ mod tests {
 
     #[test]
     fn extracts_article_body_without_title_date_or_nav() {
-        let page = "<article id=\"content\"><h1>T</h1><h4>d</h4><p>Body</p>\
-                    <nav id=\"nextprev\">n</nav></article>";
-
+        let page = r#"<article id="content"><h1 data-cubata-generated="title">T</h1><h4 data-cubata-generated="date">d</h4><h1>Own title</h1><h4>Own subtitle</h4>&lt;literal&gt; &amp; text<p>Body</p><nav id="nextprev">n</nav></article>"#;
         assert_eq!(
             extract_post_description(page).as_deref(),
-            Some("<p>Body</p>")
+            Some("<h1>Own title</h1><h4>Own subtitle</h4>&lt;literal&gt; &amp; text<p>Body</p>")
         );
     }
 

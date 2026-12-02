@@ -13,7 +13,7 @@ complete static site with site-wide header/footer, dated posts, a post archive, 
   `<archive>` tag you can drop into any page.
 - An RSS 2.0 feed built from your posts.
 - One-command publishing to Neocities, including a `--recent` mode that uploads the two newest
-  posts by default, plus their images and the index/archive/about/feed files.
+  posts by default, the next older post, images used by selected pages, and index/archive/about/feed.
 
 ## Requirements
 
@@ -78,19 +78,15 @@ A source directory **must** contain:
 | Path | Purpose |
 | --- | --- |
 | `index.*` | Mandatory landing page. |
-| `archive.*` | Archive page. |
-| `about.*` | About page. |
 | `header.*` | Site header markup, wrapped in `<header id="header">`. |
 | `footer.*` | Site footer markup, wrapped in `<footer id="footer">`. |
-
 | `style/style.css` | The site stylesheet. |
-| `images/favicon.png/ico` | The site favicon. |
-| `images/logo.*` | The profile image. |
 
 It **may** contain:
 
 | Path | Purpose |
 | --- | --- |
+| `archive.*`, `about.*`, or other root pages | Optional pages. |
 | `images/` | Images, copied flat into the build. Holds the favicon; the icon link points at whichever of `favicon.png` or `favicon.ico` is present. |
 | `posts/` | Dated posts (see below). |
 
@@ -99,8 +95,15 @@ Rules:
 - Supported extensions, for pages, headers, and footers alike: `.htm`, `.html`, `.htmls`, `.md`, `.txt`.
 - Files and directories starting with `.` are hidden and skipped.
 - `images/` and `style/` are copied **flat**, not recursively — subfolders are not copied.
+- Symbolic links inside the source are skipped. The `images/` and `style/` directories and
+  required stylesheet must be real paths; linked build destinations are rejected, and
+  uploads never follow links. A linked favicon is not used.
 - Root-level pages are written to `<name>.html` at the build root. Pages in subdirectories are
   always written under `posts/`, so keep nested content in `posts/`.
+- The special root pages `index`, `archive`, and `about` always use lowercase output names,
+  including when their source names use capitals. An index with usable rendered content is required.
+- Output names are compared with Unicode normalization and case folding; collisions are skipped
+  with a warning. Generated post links percent-encode filenames, preserving characters such as `#`.
 - A `_` in a filename marks where the output name stops (`about_me.md` builds to `about.html`); on
   posts it also selects the dated-only form described below.
 - A file that fails to build prints an `ERROR:`/`WARNING:` and the build continues. A missing
@@ -111,10 +114,13 @@ Rules:
 Root pages are free-form; any supported extension works. The `<title>` comes from the filename:
 hyphens become spaces and each word is capitalised (`about-me.md` → `About Me`). Posts additionally
 get an automatic `<h1>` and date line. The page body is inserted into `<article id="content">`,
-between the header and the footer.
+between the header and the footer. HTML input uses the contents of `#content` when present;
+otherwise it is treated as a fragment. Indentation inside `pre`, `textarea`, scripts, and styles
+is preserved.
 
-Markdown links written as `./page` or `../page` are rewritten to the root-absolute `/page.html`
-(targets that already end in `.html` are left alone); raw HTML `href="./…"` and `href="../…"` are
+Markdown page links, including reference links, written as `./page` or `../page` are rewritten
+to the root-absolute `/page.html`. Images, code, and existing file extensions are left alone;
+raw HTML `href="./…"` and `href="../…"` are
 flipped between root and nested depth. Writing links as if from the site root
 (`./images/photo.jpg`, `./archive.html`) is therefore the safe default — they are adjusted
 automatically for posts.
@@ -162,7 +168,8 @@ These custom tags are read out of `header.*` and removed from the emitted markup
 
 A feed is generated only when `<rss-title>`, `<rss-description>` and `<rss-link>` are **all**
 present. Each post becomes an `<item>` whose description is that post's article HTML (minus the
-generated title, date, and nav). If any of the three is missing, no feed is produced — and the tags
+generated title, date, and nav). Author-written headings and literal text are preserved.
+If any of the three is missing, no feed is produced — and the tags
 are left in the markup, so make sure the set is complete.
 
 `<archive>` is expanded anywhere on a page. `<style>` is a directive only in the header/footer; a
@@ -175,7 +182,7 @@ are left in the markup, so make sure the set is complete.
 
 `<style>name</style>` points the page's stylesheet link at `style/name.css`, with or without a
 favicon. A `<style>` block that isn't a bare filename (inline CSS) is left untouched, whether it
-appears in the header/footer or in page content.
+appears in the header/footer or in page content. Inline CSS may precede the stylesheet directive.
 
 `<rss>…</rss>` is a wrapper for your feed link (for example
 `<rss><a href="./feed.xml">RSS</a></rss>`): it is stripped from every page when no feed was
@@ -190,12 +197,14 @@ cubata <path-to-cubata> [flags]
 | Flag | Effect |
 | --- | --- |
 | `--upload` | Upload the build directory to Neocities. Requires a stored API key; without one it stops before building. |
-| `--recent[=N]` | With `--upload`, upload only the N newest posts (default `2`), the images they reference, and the index/archive/about/feed files. |
+| `--recent[=N]` | With `--upload`, upload the N newest posts (default `2`), one older boundary post, images referenced by selected pages, and index/archive/about/feed. |
 | `--no-index`, `--no-archive`, `--no-about`, `--no-rss` | Leave those files out of the `--recent` upload set. |
 | `--upload-config` | Prompt for and store a Neocities API key. No build is run. |
 
 `--recent` affects **uploads only** — a build always produces every page, and `--recent` without
 `--upload` has no effect. An invalid `--recent=N` prints a warning and falls back to `2`.
+Unknown options, extra source paths, and failed uploads exit with a nonzero status. Use `--`
+before a source path beginning with a dash; `--upload-config` must be used on its own.
 
 ## Publishing to Neocities
 
@@ -208,12 +217,14 @@ cubata --upload-config
 It is written to `~/.config/cubata/neocities.json` (`%USERPROFILE%\.config\cubata\neocities.json` on
 Windows) as `{"ApiKey": "…"}`. The key name is PascalCase so existing config files keep loading.
 If no key is stored, `--upload` stops before building and points you at `--upload-config`.
+Interactive entry hides the key; piped input is also supported. Config replacement is atomic,
+and Unix config files have owner-only permissions (`0600`) from creation.
 
 Then build and publish:
 
 ```sh
 cubata ./my-site --upload              # every file in the build
-cubata ./my-site --upload --recent     # two newest posts, their images, index/archive/about/feed
+cubata ./my-site --upload --recent     # two newest posts + older boundary, page images, root pages/feed
 cubata ./my-site --upload --recent=3 --no-about
 ```
 
@@ -248,16 +259,21 @@ post-processes the markup, then writes the output. The modules:
 
 ## Development
 
+Keep source and build folders under your control while Cubata runs. Link checks do not protect
+against another process replacing paths concurrently.
+
 ```sh
-cargo build
-cargo clippy
-cargo test
+cargo fmt --check
+cargo build --locked
+cargo clippy --locked
+cargo test --locked
 cargo run -- ./my-site
 ```
 
 Run the suite with `cargo test`. Unit tests sit next to each module; the end-to-end build tests
 (which assemble throwaway cubata directories and inspect the `*-built` result) are in
-`src/build.rs`. GitHub Actions also builds and tests the project. For changes that affect
+`src/build.rs`. GitHub Actions checks formatting and runs locked builds and tests on Linux,
+macOS, and Windows, plus a Rust 1.88 compatibility check. For changes that affect
 generated markup, build a sample cubata and inspect the output. Detailed behavioural rules and conventions live in
 [AGENTS.md](AGENTS.md); treat output naming, stdout wording, and the `///`-annotated functions as a
 contract rather than incidental code.

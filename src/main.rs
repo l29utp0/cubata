@@ -9,7 +9,7 @@ mod rss;
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 
 fn main() {
     if let Err(e) = run() {
@@ -20,21 +20,48 @@ fn main() {
 
 fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let mut source_arg = None;
+    let mut positional_only = false;
+    for arg in &args {
+        if !positional_only && arg == "--" {
+            positional_only = true;
+        } else if !positional_only && arg.starts_with('-') {
+            if !matches!(
+                arg.as_str(),
+                "--upload-config"
+                    | "--upload"
+                    | "--recent"
+                    | "--no-index"
+                    | "--no-archive"
+                    | "--no-about"
+                    | "--no-rss"
+            ) && !arg.starts_with("--recent=")
+            {
+                bail!("Unknown option '{arg}'.");
+            }
+        } else if source_arg.replace(arg).is_some() {
+            bail!("Please provide exactly one cubata source path.");
+        }
+    }
+    let flags: Vec<_> = args.iter().take_while(|arg| arg.as_str() != "--").collect();
+    let has = |flag: &str| flags.iter().any(|a| a.as_str() == flag);
 
     if has("--upload-config") {
+        if args.len() != 1 {
+            bail!("--upload-config must be used on its own.");
+        }
         return neocities::setup();
     }
 
     let upload = has("--upload");
 
     // --recent or --recent=N
-    let recent_only = args
+    let recent_only = flags
         .iter()
-        .any(|a| a == "--recent" || a.starts_with("--recent="));
+        .any(|a| a.as_str() == "--recent" || a.starts_with("--recent="));
     // Two posts by default, so the newest post keeps a working "Anterior" link.
     let mut recent_count = 2usize;
-    if let Some(arg) = args.iter().find(|a| a.starts_with("--recent=")) {
+    if let Some(arg) = flags.iter().find(|a| a.starts_with("--recent=")) {
         let value = &arg["--recent=".len()..];
         match value.parse::<usize>() {
             Ok(n) if n > 0 => recent_count = n,
@@ -42,17 +69,17 @@ fn run() -> Result<()> {
         }
     }
 
-    let Some(source_arg) = args.iter().find(|a| !a.starts_with("--")) else {
+    let Some(source_arg) = source_arg else {
         println!("Oops! Please provide a path to your cubata source.");
         println!("       cubata --upload-config");
-        return Ok(());
+        bail!("A cubata source path is required.");
     };
 
     let source: PathBuf = fs::canonicalize(source_arg)
         .with_context(|| format!("the provided path '{source_arg}' is invalid"))?;
     if !source.is_dir() {
         println!("Oops! The provided path is invalid or not a directory.");
-        return Ok(());
+        bail!("The cubata source must be a directory.");
     }
 
     println!("Going to work on: '{}'!", source.display());
@@ -73,19 +100,19 @@ fn run() -> Result<()> {
 async fn build_once(opts: &build::Options, upload: bool, recent_only: bool) -> Result<()> {
     if upload && !neocities::has_api_key() {
         println!("WARNING: No Neocities API key configured. Use --upload-config to set it up.");
-        return Ok(());
+        bail!("Cannot upload without a Neocities API key.");
     }
 
     let output = build::process_zone(opts)?;
 
     if upload {
-        neocities::upload_build(&output, recent_only).await;
+        neocities::upload_build(&output, recent_only).await?;
     } else {
         println!(
             "\nTo automatically upload to Neocities, use: cubata {} --upload",
             opts.source.display()
         );
-        println!("To upload only the newest post(s) + their images (plus index/archive/about/RSS), add: --recent[=N] (default 2)");
+        println!("To upload the newest post(s), one older boundary post, and images used by selected pages (plus index/archive/about/RSS), add: --recent[=N] (default 2)");
         println!(
             "  (add --no-index, --no-archive, --no-about, and/or --no-rss to leave those out)"
         );

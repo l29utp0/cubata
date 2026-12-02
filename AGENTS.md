@@ -65,6 +65,8 @@ Rules:
   Posts with an invalid date or missing separator are skipped with a warning.
   Subdirectories are allowed and their output is flattened into `posts/`.
 - `images/` and `style/` are copied **flat** (not recursively) into the build.
+- Skip source and upload symlinks; reject links in asset roots, the required stylesheet,
+  and generated destinations. Choose favicons only from regular source files.
 - Output is written to a sibling directory named after the source directory,
   with a `-built` suffix.
 
@@ -108,6 +110,7 @@ Page-level tags handled by `html::finalize_page`:
   Existing config files on disk must keep loading, so never rename these keys
   without an `alias`.
 - Compile regexes once with `OnceLock`.
+- RSS strips only headings marked `data-cubata-generated`, preserving author headings.
 - `comrak`'s `render.unsafe_` must stay `true` — raw HTML (e.g. custom tags)
   must pass through.
 - If `lol_html` rewriting fails, the original HTML is returned unchanged.

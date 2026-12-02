@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::build::Post;
 use crate::dates;
 use crate::html;
@@ -24,10 +26,14 @@ pub fn build_feed(
     website_link: &str,
 ) -> String {
     let mut feed = head.to_string();
+    let pages: HashMap<&str, &str> = pages
+        .iter()
+        .map(|(filename, page)| (filename.as_str(), page.as_str()))
+        .collect();
 
     for post in posts {
         let rel = format!("{POSTS_FOLDER}/{}", post.archive);
-        let Some((_, page)) = pages.iter().find(|(filename, _)| *filename == rel) else {
+        let Some(page) = pages.get(rel.as_str()) else {
             continue;
         };
 
@@ -43,7 +49,7 @@ pub fn build_feed(
         feed.push_str(&format!(
             "\t\t<link>{}/posts/{}</link>\n",
             escape_xml(website_link.trim_end_matches('/')),
-            escape_xml(&post.archive)
+            crate::paths::url_path_segment(&post.archive)
         ));
         feed.push_str(&format!(
             "\t\t<pubDate>{}</pubDate>\n",
@@ -82,7 +88,7 @@ mod tests {
         }];
         let pages = vec![(
             "posts/03-10-2025.html".to_string(),
-            "<article id=\"content\"><h1>Hello</h1><p>Body</p></article>".to_string(),
+            "<article id=\"content\"><h1 data-cubata-generated=\"title\">Hello</h1><p>Body</p></article>".to_string(),
         )];
 
         let feed = build_feed("<channel>\n", &posts, &pages, "https://example.com");
