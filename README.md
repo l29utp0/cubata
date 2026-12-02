@@ -120,8 +120,9 @@ between the header and the footer. HTML input uses the contents of `#content` wh
 otherwise it is treated as a fragment. Indentation inside `pre`, `textarea`, scripts, and styles
 is preserved.
 
-Markdown links written as `./page` or `../page` are rewritten to the root-absolute `/page.html`
-(targets that already end in `.html` are left alone); raw HTML `href="./…"` and `href="../…"` are
+Markdown page links, including reference links, written as `./page` or `../page` are rewritten
+to the root-absolute `/page.html`. Images, code, and existing file extensions are left alone;
+raw HTML `href="./…"` and `href="../…"` are
 flipped between root and nested depth. Writing links as if from the site root
 (`./images/photo.jpg`, `./archive.html`) is therefore the safe default — they are adjusted
 automatically for posts.
