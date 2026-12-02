@@ -80,19 +80,15 @@ A source directory **must** contain:
 | Path | Purpose |
 | --- | --- |
 | `index.*` | Mandatory landing page. |
-| `archive.*` | Archive page. |
-| `about.*` | About page. |
 | `header.*` | Site header markup, wrapped in `<header id="header">`. |
 | `footer.*` | Site footer markup, wrapped in `<footer id="footer">`. |
-
 | `style/style.css` | The site stylesheet. |
-| `images/favicon.png/ico` | The site favicon. |
-| `images/logo.*` | The profile image. |
 
 It **may** contain:
 
 | Path | Purpose |
 | --- | --- |
+| `archive.*`, `about.*`, or other root pages | Optional pages. |
 | `images/` | Images, copied flat into the build. Holds the favicon; the icon link points at whichever of `favicon.png` or `favicon.ico` is present. |
 | `posts/` | Dated posts (see below). |
 
@@ -103,6 +99,10 @@ Rules:
 - `images/` and `style/` are copied **flat**, not recursively — subfolders are not copied.
 - Root-level pages are written to `<name>.html` at the build root. Pages in subdirectories are
   always written under `posts/`, so keep nested content in `posts/`.
+- The special root pages `index`, `archive`, and `about` always use lowercase output names,
+  including when their source names use capitals. An index with usable rendered content is required.
+- Output names are compared with Unicode normalization and case folding; collisions are skipped
+  with a warning. Generated post links percent-encode filenames, preserving characters such as `#`.
 - A `_` in a filename marks where the output name stops (`about_me.md` builds to `about.html`); on
   posts it also selects the dated-only form described below.
 - A file that fails to build prints an `ERROR:`/`WARNING:` and the build continues. A missing
