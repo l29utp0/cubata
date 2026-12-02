@@ -1,4 +1,39 @@
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+
+/// Check the root and every existing component beneath it without following links.
+/// Missing components are allowed so callers can validate output paths before creation.
+pub fn check_site_path(root: &Path, path: &Path) -> Result<()> {
+    let relative = path
+        .strip_prefix(root)
+        .context("path is outside the site directory")?;
+    let mut current = root.to_path_buf();
+    check_not_symlink(&current)?;
+    for component in relative.components() {
+        let Component::Normal(name) = component else {
+            bail!("unsafe site path '{}'", path.display());
+        };
+        current.push(name);
+        check_not_symlink(&current)?;
+    }
+    Ok(())
+}
+
+fn check_not_symlink(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            bail!(
+                "symbolic links are not allowed in site paths: '{}'",
+                path.display()
+            );
+        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).with_context(|| format!("checking {}", path.display())),
+    }
+}
 
 pub const HEADER_FILENAME: &str = "header";
 pub const FOOTER_FILENAME: &str = "footer";

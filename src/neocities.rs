@@ -7,6 +7,7 @@ use reqwest::multipart::{Form, Part};
 use serde::{Deserialize, Serialize};
 
 use crate::build::BuildOutput;
+use crate::paths;
 
 const API_BASE: &str = "https://neocities.org/api";
 
@@ -137,6 +138,7 @@ impl NeocitiesUploader {
     /// `relative_paths = None` walks the whole build directory. `Some(paths)` uploads only
     /// the listed site-relative paths (the `--recent` set), skipping any that are missing.
     pub async fn upload(&self, build_dir: &Path, relative_paths: Option<&[String]>) -> Result<()> {
+        paths::check_site_path(build_dir, build_dir)?;
         let files: Vec<(String, PathBuf)> = match relative_paths {
             Some(paths) => {
                 // Distinct asset names may differ only by case on the live site.
@@ -150,6 +152,7 @@ impl NeocitiesUploader {
                 let mut files = Vec::new();
                 for rel in requested {
                     let full = build_dir.join(&rel);
+                    paths::check_site_path(build_dir, &full)?;
                     if full.is_file() {
                         files.push((rel, full));
                     } else {
@@ -204,6 +207,10 @@ impl NeocitiesUploader {
     }
 
     async fn upload_one(&self, build_dir: &Path, file: &Path) -> Result<()> {
+        paths::check_site_path(build_dir, file)?;
+        if !fs::symlink_metadata(file)?.is_file() {
+            bail!("'{}' is not a regular file", file.display());
+        }
         let rel = file
             .strip_prefix(build_dir)
             .with_context(|| format!("'{}' is not inside the build directory", file.display()))?
@@ -264,8 +271,10 @@ async fn ensure_success(response: reqwest::Response, action: &str) -> Result<()>
 }
 
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    paths::check_site_path(dir, dir)?;
     for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-        let path = entry?.path();
+        let entry = entry?;
+        let path = entry.path();
         let hidden = path
             .file_name()
             .map(|name| name.to_string_lossy().starts_with('.'))
@@ -273,9 +282,12 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
         if hidden {
             continue;
         }
-        if path.is_dir() {
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            println!("WARNING: Skipping symbolic link '{}'.", path.display());
+        } else if kind.is_dir() {
             collect_files(&path, out)?;
-        } else {
+        } else if kind.is_file() {
             out.push(path);
         }
     }

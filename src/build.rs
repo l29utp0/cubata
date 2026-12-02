@@ -66,6 +66,7 @@ struct Zone<'a> {
 }
 
 pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
+    paths::check_site_path(&opts.source, &opts.source)?;
     let mut zone = Zone {
         opts,
         header: String::new(),
@@ -143,13 +144,10 @@ impl<'a> Zone<'a> {
         }
 
         let images_dir = self.opts.source.join(IMAGES_FOLDER);
-        self.favicon = if images_dir.join(FAVICON_PNG).is_file() {
-            Some(FAVICON_PNG)
-        } else if images_dir.join(FAVICON_ICO).is_file() {
-            Some(FAVICON_ICO)
-        } else {
-            None
-        };
+        paths::check_site_path(&self.opts.source, &images_dir)?;
+        self.favicon = [FAVICON_PNG, FAVICON_ICO].into_iter().find(|name| {
+            fs::symlink_metadata(images_dir.join(name)).is_ok_and(|metadata| metadata.is_file())
+        });
         if self.favicon.is_none() {
             println!(
                 "WARNING: There's no favicon in your images folder; site will be built without one."
@@ -157,6 +155,7 @@ impl<'a> Zone<'a> {
         }
 
         let style_dir = self.opts.source.join(STYLE_FOLDER);
+        paths::check_site_path(&self.opts.source, &style_dir.join(STYLE_FILENAME))?;
         if !style_dir.is_dir() {
             bail!("You must have a style folder containing a style.css file.");
         }
@@ -691,7 +690,19 @@ fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Resul
 
     let build_dir = parent.join(format!("{zone_name}-built"));
     println!("Output directory: {}", build_dir.display());
+    paths::check_site_path(&build_dir, &build_dir)?;
     fs::create_dir_all(&build_dir)?;
+
+    // Reject linked output directories and pages before copying or replacing files.
+    for directory in [IMAGES_FOLDER, STYLE_FOLDER, POSTS_FOLDER] {
+        paths::check_site_path(&build_dir, &build_dir.join(directory))?;
+    }
+    for (filename, _) in pages {
+        paths::check_site_path(&build_dir, &build_dir.join(filename))?;
+    }
+    if !feed.is_empty() {
+        paths::check_site_path(&build_dir, &build_dir.join(RSS_FEED_FILE))?;
+    }
 
     copy_flat(&source.join(IMAGES_FOLDER), &build_dir.join(IMAGES_FOLDER))?;
     copy_flat(&source.join(STYLE_FOLDER), &build_dir.join(STYLE_FOLDER))?;
@@ -699,6 +710,7 @@ fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Resul
     fs::create_dir_all(build_dir.join(POSTS_FOLDER))?;
     for (filename, html) in pages {
         let target = build_dir.join(filename);
+        paths::check_site_path(&build_dir, &target)?;
         if let Some(dir) = target.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -706,6 +718,7 @@ fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Resul
     }
 
     if !feed.is_empty() {
+        paths::check_site_path(&build_dir, &build_dir.join(RSS_FEED_FILE))?;
         fs::write(
             build_dir.join(RSS_FEED_FILE),
             format!("{feed}</channel>\n</rss>"),
@@ -720,19 +733,29 @@ fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Resul
 }
 
 fn copy_flat(from: &Path, to: &Path) -> Result<()> {
+    paths::check_site_path(from, from)?;
+    paths::check_site_path(to, to)?;
     if !from.is_dir() {
         return Ok(());
     }
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
-        let path = entry?.path();
-        if !path.is_file() || is_hidden(&path) {
+        let entry = entry?;
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            println!("WARNING: Skipping symbolic link '{}'.", path.display());
+            continue;
+        }
+        if !kind.is_file() || is_hidden(&path) {
             continue;
         }
         let Some(name) = path.file_name() else {
             continue;
         };
-        fs::copy(&path, to.join(name)).with_context(|| format!("copying {}", path.display()))?;
+        let target = to.join(name);
+        paths::check_site_path(to, &target)?;
+        fs::copy(&path, &target).with_context(|| format!("copying {}", path.display()))?;
     }
     Ok(())
 }
@@ -740,8 +763,14 @@ fn copy_flat(from: &Path, to: &Path) -> Result<()> {
 fn list_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-        let path = entry?.path();
-        if !path.is_file() || is_hidden(&path) {
+        let entry = entry?;
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            println!("WARNING: Skipping symbolic link '{}'.", path.display());
+            continue;
+        }
+        if !kind.is_file() || is_hidden(&path) {
             continue;
         }
         files.push(path);
@@ -753,8 +782,9 @@ fn list_files(dir: &Path) -> Result<Vec<PathBuf>> {
 fn list_dirs(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut dirs = Vec::new();
     for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-        let path = entry?.path();
-        if !path.is_dir() || is_hidden(&path) {
+        let entry = entry?;
+        let path = entry.path();
+        if !entry.file_type()?.is_dir() || is_hidden(&path) {
             continue;
         }
         dirs.push(path);
