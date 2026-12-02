@@ -1,11 +1,13 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Context, Result};
+use caseless::Caseless;
 use regex::Regex;
 use time::Date;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::html;
 use crate::markdown;
@@ -30,7 +32,6 @@ pub struct BuildOutput {
     pub recent_uploads: Vec<String>,
 }
 
-#[derive(Clone)]
 pub struct Post {
     /// output filename inside posts/, e.g. "03-10-2025.html"
     pub archive: String,
@@ -58,6 +59,7 @@ struct Zone<'a> {
     posts: Vec<Post>,
     built: Vec<(Post, PathBuf)>,
     drafts: Vec<Draft>,
+    output_names: HashSet<String>,
     pages: Vec<(String, String)>,
     rss: String,
     rss_website_link: String,
@@ -73,6 +75,7 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         posts: Vec::new(),
         built: Vec::new(),
         drafts: Vec::new(),
+        output_names: HashSet::new(),
         pages: Vec::new(),
         rss: String::new(),
         rss_website_link: String::new(),
@@ -344,6 +347,12 @@ impl<'a> Zone<'a> {
         });
         self.posts = built.into_iter().map(|(post, _)| post).collect();
 
+        let post_indices: HashMap<&str, usize> = self
+            .posts
+            .iter()
+            .enumerate()
+            .map(|(index, post)| (post.archive.as_str(), index))
+            .collect();
         let drafts = std::mem::take(&mut self.drafts);
         let mut pages = Vec::with_capacity(drafts.len());
         for draft in drafts {
@@ -353,6 +362,11 @@ impl<'a> Zone<'a> {
                 draft.date,
                 &draft.content,
                 draft.is_root,
+                draft
+                    .output
+                    .strip_prefix("posts/")
+                    .and_then(|archive| post_indices.get(archive))
+                    .copied(),
             );
             pages.push((draft.output, page));
         }
@@ -367,6 +381,7 @@ impl<'a> Zone<'a> {
         date: Option<Date>,
         content: &str,
         is_root: bool,
+        post_index: Option<usize>,
     ) -> String {
         let prefix = if is_root { "./" } else { "../" };
 
@@ -412,8 +427,8 @@ impl<'a> Zone<'a> {
 
         page.push_str(&replace_relative_paths(content, is_root));
 
-        if !is_root {
-            page.push_str(&self.post_navigation(stem));
+        if let Some(index) = post_index {
+            page.push_str(&self.post_navigation(index));
         }
 
         page.push_str("</article>\n");
@@ -433,14 +448,8 @@ impl<'a> Zone<'a> {
         )
     }
 
-    /// BuildPostNavigation. Looks the post up by output filename instead of title
-    /// (the original used postTitles.IndexOf(title), which mismatches on duplicate titles).
-    fn post_navigation(&self, stem: &str) -> String {
-        let archive = extract_post_filename(stem);
-        let Some(index) = self.posts.iter().position(|p| p.archive == archive) else {
-            return String::new();
-        };
-
+    /// BuildPostNavigation. The index comes from the sorted post list.
+    fn post_navigation(&self, index: usize) -> String {
         let mut nav = String::from("<nav id=\"nextprev\">");
 
         if index + 1 < self.posts.len() {

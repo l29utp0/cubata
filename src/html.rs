@@ -148,8 +148,31 @@ pub fn finalize_page(
         let name = name.strip_suffix(".css").unwrap_or(name);
         format!("{prefix}style/{name}.css")
     });
-    let stylesheet_href = Arc::new(stylesheet_href);
-    let all_posts = Arc::new(posts.to_vec());
+
+    // Archive lists are blocks: unwrap a bare Markdown paragraph, but retain
+    // attributes and surrounding content by changing other wrappers to divs.
+    let doc = Html::parse_document(page);
+    let archives = Selector::parse("archive").expect("valid archive selector");
+    let mut paragraphs = doc
+        .select(&Selector::parse("p").expect("valid paragraph selector"))
+        .map(|paragraph| {
+            paragraph.select(&archives).next().map(|_| {
+                paragraph.value().attrs().next().is_none()
+                    && paragraph.children().all(|child| {
+                        if let Some(element) = ElementRef::wrap(child) {
+                            element.value().name() == "archive"
+                        } else {
+                            child
+                                .value()
+                                .as_text()
+                                .is_some_and(|text| text.trim().is_empty())
+                                || child.value().as_comment().is_some()
+                        }
+                    })
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter();
 
     // Archive lists are blocks: unwrap a bare Markdown paragraph, but retain
     // attributes and surrounding content by changing other wrappers to divs.
@@ -196,6 +219,13 @@ pub fn finalize_page(
                     }
                     Ok(())
                 }
+                Ok(())
+            }),
+            element!("link[rel=\"stylesheet\"]", move |el| {
+                if let Some(href) = stylesheet_href.as_deref() {
+                    let _ = el.set_attribute("href", href);
+                }
+                Ok(())
             }),
             element!("rss", move |el| {
                 if rss_missing {
@@ -203,21 +233,12 @@ pub fn finalize_page(
                 }
                 Ok(())
             }),
-            element!("archive", {
-                let all_posts = Arc::clone(&all_posts);
-                move |el| {
-                    let count_attr = el.get_attribute("count").unwrap_or_default();
-                    let more = el.get_attribute("more");
-                    let built = archive_html(
-                        &all_posts,
-                        &count_attr,
-                        more.as_deref(),
-                        show_years,
-                        is_root,
-                    );
-                    el.replace(&built, ContentType::Html);
-                    Ok(())
-                }
+            element!("archive", move |el| {
+                let count_attr = el.get_attribute("count").unwrap_or_default();
+                let more = el.get_attribute("more");
+                let built = archive_html(posts, &count_attr, more.as_deref(), show_years, is_root);
+                el.replace(&built, ContentType::Html);
+                Ok(())
             }),
         ];
         let settings = handlers
