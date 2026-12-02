@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{anyhow, bail, Context, Result};
-use caseless::Caseless;
-use regex::Regex;
+use percent_encoding::percent_decode_str;
+use reqwest::Url;
+use scraper::{Html, Selector};
 use time::Date;
-use unicode_normalization::UnicodeNormalization;
 
 use crate::html;
 use crate::markdown;
@@ -59,7 +59,6 @@ struct Zone<'a> {
     posts: Vec<Post>,
     built: Vec<(Post, PathBuf)>,
     drafts: Vec<Draft>,
-    output_names: HashSet<String>,
     pages: Vec<(String, String)>,
     rss: String,
     rss_website_link: String,
@@ -76,7 +75,6 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         posts: Vec::new(),
         built: Vec::new(),
         drafts: Vec::new(),
-        output_names: HashSet::new(),
         pages: Vec::new(),
         rss: String::new(),
         rss_website_link: String::new(),
@@ -1125,7 +1123,7 @@ mod tests {
 
         let newer = site.read_built("posts/04-10-2025-C&D.html");
         assert!(newer.contains("<title>C&amp;D</title>"));
-        assert!(newer.contains("<h1>C&amp;D</h1>"));
+        assert!(newer.contains("<h1 data-cubata-generated=\"title\">C&amp;D</h1>"));
         assert!(newer.contains("href=\"./03-10-2025-A%26B.html\""));
 
         let index = site.read_built("index.html");
