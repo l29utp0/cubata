@@ -45,8 +45,6 @@ site/
 └── images/
     └── favicon.png/ico
     └── logo.png/etc
-
-
 ```
 
 Pages, headers, and footers may use any supported extension (`.md`, `.txt`, `.htm`, `.html`, or
