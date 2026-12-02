@@ -398,9 +398,15 @@ impl<'a> Zone<'a> {
         page.push_str("<article id=\"content\">\n");
 
         if !is_root && !stem.contains("_None") {
-            page.push_str(&format!("<h1>{}</h1>\n", rss::escape_xml(title)));
+            page.push_str(&format!(
+                "<h1 data-cubata-generated=\"title\">{}</h1>\n",
+                rss::escape_xml(title)
+            ));
             if let Some(date) = date {
-                page.push_str(&format!("<h4>{}</h4>\n", crate::dates::display(date)));
+                page.push_str(&format!(
+                    "<h4 data-cubata-generated=\"date\">{}</h4>\n",
+                    crate::dates::display(date)
+                ));
             }
         }
 
@@ -759,7 +765,7 @@ mod tests {
         run(&site);
 
         let post = site.read_built("posts/03-10-2025.html");
-        assert!(post.contains("<h1>One</h1>"));
+        assert!(post.contains("<h1 data-cubata-generated=\"title\">One</h1>"));
         assert!(!post.contains("Second."));
     }
 
@@ -788,8 +794,8 @@ mod tests {
 
         let post = site.read_built("posts/03-10-2025-Hello-World.html");
         assert!(post.contains("<title>Hello World</title>"));
-        assert!(post.contains("<h1>Hello World</h1>"));
-        assert!(post.contains("<h4>3 outubro 2025</h4>"));
+        assert!(post.contains("<h1 data-cubata-generated=\"title\">Hello World</h1>"));
+        assert!(post.contains("<h4 data-cubata-generated=\"date\">3 outubro 2025</h4>"));
         assert!(post.contains("<a href=\"./02-10-2025-Older.html\">« Anterior</a>"));
         assert!(post.contains("<a href=\"../index.html\">Início</a>"));
         assert!(!post.contains("Próximo »"));
@@ -809,10 +815,10 @@ mod tests {
         run(&site);
 
         let exact = site.read_built("posts/04-10-2025.html");
-        assert!(exact.contains("<h1>Exact Title</h1>"));
+        assert!(exact.contains("<h1 data-cubata-generated=\"title\">Exact Title</h1>"));
 
         let no_heading = site.read_built("posts/05-10-2025-notes.html");
-        assert!(!no_heading.contains("<h1>"));
+        assert!(!no_heading.contains("<h1 data-cubata-generated=\"title\">"));
     }
 
     #[test]
