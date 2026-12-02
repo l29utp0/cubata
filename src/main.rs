@@ -112,7 +112,7 @@ async fn build_once(opts: &build::Options, upload: bool, recent_only: bool) -> R
             "\nTo automatically upload to Neocities, use: cubata {} --upload",
             opts.source.display()
         );
-        println!("To upload only the newest post(s) + their images (plus index/archive/about/RSS), add: --recent[=N] (default 2)");
+        println!("To upload the newest post(s), one older boundary post, and images used by selected pages (plus index/archive/about/RSS), add: --recent[=N] (default 2)");
         println!(
             "  (add --no-index, --no-archive, --no-about, and/or --no-rss to leave those out)"
         );

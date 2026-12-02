@@ -13,7 +13,7 @@ complete static site with site-wide header/footer, dated posts, a post archive, 
   `<archive>` tag you can drop into any page.
 - An RSS 2.0 feed built from your posts.
 - One-command publishing to Neocities, including a `--recent` mode that uploads the two newest
-  posts by default, plus their images and the index/archive/about/feed files.
+  posts by default, the next older post, images used by selected pages, and index/archive/about/feed.
 
 ## Requirements
 
@@ -195,7 +195,7 @@ cubata <path-to-cubata> [flags]
 | Flag | Effect |
 | --- | --- |
 | `--upload` | Upload the build directory to Neocities. Requires a stored API key; without one it stops before building. |
-| `--recent[=N]` | With `--upload`, upload only the N newest posts (default `2`), the images they reference, and the index/archive/about/feed files. |
+| `--recent[=N]` | With `--upload`, upload the N newest posts (default `2`), one older boundary post, images referenced by selected pages, and index/archive/about/feed. |
 | `--no-index`, `--no-archive`, `--no-about`, `--no-rss` | Leave those files out of the `--recent` upload set. |
 | `--upload-config` | Prompt for and store a Neocities API key. No build is run. |
 
@@ -220,7 +220,7 @@ Then build and publish:
 
 ```sh
 cubata ./my-site --upload              # every file in the build
-cubata ./my-site --upload --recent     # two newest posts, their images, index/archive/about/feed
+cubata ./my-site --upload --recent     # two newest posts + older boundary, page images, root pages/feed
 cubata ./my-site --upload --recent=3 --no-about
 ```
 

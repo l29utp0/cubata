@@ -188,6 +188,7 @@ dependencies = [
  "comrak",
  "insta",
  "lol_html",
+ "percent-encoding",
  "regex",
  "reqwest",
  "roxmltree",
