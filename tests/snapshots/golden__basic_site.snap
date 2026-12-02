@@ -175,8 +175,8 @@ expression: output
 <nav><a href="../index.html">Home</a> <rss><a href="../feed.xml">RSS</a></rss></nav>
 </header>
 <article id="content">
-<h1>Exact Second Title</h1>
-<h4>2 janeiro 2025</h4>
+<h1 data-cubata-generated="title">Exact Second Title</h1>
+<h4 data-cubata-generated="date">2 janeiro 2025</h4>
 <p><a href="/about.html">Read about the site</a>.</p>
 <pre lang="rust"><code>fn main() {
     println!(&quot;hello&quot;);
@@ -209,8 +209,8 @@ expression: output
 <nav><a href="../index.html">Home</a> <rss><a href="../feed.xml">RSS</a></rss></nav>
 </header>
 <article id="content">
-<h1>First</h1>
-<h4>31 dezembro 2024</h4>
+<h1 data-cubata-generated="title">First</h1>
+<h4 data-cubata-generated="date">31 dezembro 2024</h4>
 <p>The first post, with <strong>bold text</strong>.</p>
 <table>
 <thead>

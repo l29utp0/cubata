@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use lol_html::{doc_text, element, end_tag, html_content::ContentType, HtmlRewriter, Settings};
 use regex::Regex;
@@ -174,6 +174,31 @@ pub fn finalize_page(
         .collect::<Vec<_>>()
         .into_iter();
 
+    // Archive lists are blocks: unwrap a bare Markdown paragraph, but retain
+    // attributes and surrounding content by changing other wrappers to divs.
+    let doc = Html::parse_document(page);
+    let archives = Selector::parse("archive").expect("valid archive selector");
+    let mut paragraphs = doc
+        .select(&Selector::parse("p").expect("valid paragraph selector"))
+        .map(|paragraph| {
+            paragraph.select(&archives).next().map(|_| {
+                paragraph.value().attrs().next().is_none()
+                    && paragraph.children().all(|child| {
+                        if let Some(element) = ElementRef::wrap(child) {
+                            element.value().name() == "archive"
+                        } else {
+                            child
+                                .value()
+                                .as_text()
+                                .is_some_and(|text| text.trim().is_empty())
+                                || child.value().as_comment().is_some()
+                        }
+                    })
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter();
+
     let mut output: Vec<u8> = Vec::new();
     let mut ok = true;
     {
@@ -183,6 +208,16 @@ pub fn finalize_page(
                     Some(true) => el.remove_and_keep_content(),
                     Some(false) => el.set_tag_name("div")?,
                     None => {}
+                }
+                Ok(())
+            }),
+            element!("link[rel=\"stylesheet\"]", {
+                let stylesheet_href = Arc::clone(&stylesheet_href);
+                move |el| {
+                    if let Some(href) = stylesheet_href.as_ref() {
+                        let _ = el.set_attribute("href", href);
+                    }
+                    Ok(())
                 }
                 Ok(())
             }),
@@ -321,13 +356,16 @@ pub fn extract_post_description(page_html: &str) -> Option<String> {
         if let Some(el) = ElementRef::wrap(child) {
             let name = el.value().name();
             let id = el.value().id();
-            let skip = name == "h1" || name == "h4" || (name == "nav" && id == Some("nextprev"));
+            let generated = el.value().attr("data-cubata-generated");
+            let skip = (name == "h1" && generated == Some("title"))
+                || (name == "h4" && generated == Some("date"))
+                || (name == "nav" && id == Some("nextprev"));
             if skip {
                 continue;
             }
             out.push_str(&el.html());
         } else if let Some(text) = child.value().as_text() {
-            out.push_str(&text.text);
+            out.push_str(&escape_xml(&text.text));
         }
     }
 
@@ -529,12 +567,10 @@ mod tests {
 
     #[test]
     fn extracts_article_body_without_title_date_or_nav() {
-        let page = "<article id=\"content\"><h1>T</h1><h4>d</h4><p>Body</p>\
-                    <nav id=\"nextprev\">n</nav></article>";
-
+        let page = r#"<article id="content"><h1 data-cubata-generated="title">T</h1><h4 data-cubata-generated="date">d</h4><h1>Own title</h1><h4>Own subtitle</h4>&lt;literal&gt; &amp; text<p>Body</p><nav id="nextprev">n</nav></article>"#;
         assert_eq!(
             extract_post_description(page).as_deref(),
-            Some("<p>Body</p>")
+            Some("<h1>Own title</h1><h4>Own subtitle</h4>&lt;literal&gt; &amp; text<p>Body</p>")
         );
     }
 

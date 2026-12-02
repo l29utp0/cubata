@@ -88,7 +88,7 @@ mod tests {
         }];
         let pages = vec![(
             "posts/03-10-2025.html".to_string(),
-            "<article id=\"content\"><h1>Hello</h1><p>Body</p></article>".to_string(),
+            "<article id=\"content\"><h1 data-cubata-generated=\"title\">Hello</h1><p>Body</p></article>".to_string(),
         )];
 
         let feed = build_feed("<channel>\n", &posts, &pages, "https://example.com");

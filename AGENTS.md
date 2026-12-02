@@ -108,6 +108,7 @@ Page-level tags handled by `html::finalize_page`:
   Existing config files on disk must keep loading, so never rename these keys
   without an `alias`.
 - Compile regexes once with `OnceLock`.
+- RSS strips only headings marked `data-cubata-generated`, preserving author headings.
 - `comrak`'s `render.unsafe_` must stay `true` — raw HTML (e.g. custom tags)
   must pass through.
 - If `lol_html` rewriting fails, the original HTML is returned unchanged.
