@@ -201,6 +201,8 @@ cubata <path-to-cubata> [flags]
 
 `--recent` affects **uploads only** — a build always produces every page, and `--recent` without
 `--upload` has no effect. An invalid `--recent=N` prints a warning and falls back to `2`.
+Unknown options, extra source paths, and failed uploads exit with a nonzero status. Use `--`
+before a source path beginning with a dash; `--upload-config` must be used on its own.
 
 ## Publishing to Neocities
 

@@ -95,14 +95,14 @@ pub fn setup() -> Result<()> {
 
 // ---------------------------------------------------------------- upload glue
 
-pub async fn upload_build(output: &BuildOutput, recent_only: bool) {
+pub async fn upload_build(output: &BuildOutput, recent_only: bool) -> Result<()> {
     let config = load();
     if config.api_key.is_empty() {
         println!("WARNING: No Neocities API key configured. Use --upload-config to set it up.");
-        return;
+        bail!("Cannot upload without a Neocities API key.");
     }
 
-    let uploader = NeocitiesUploader::new(config.api_key);
+    let uploader = NeocitiesUploader::new(config.api_key)?;
     let result = if recent_only {
         uploader
             .upload(&output.build_dir, Some(&output.recent_uploads))
@@ -111,9 +111,7 @@ pub async fn upload_build(output: &BuildOutput, recent_only: bool) {
         uploader.upload(&output.build_dir, None).await
     };
 
-    if let Err(e) = result {
-        println!("ERROR: Failed to upload to Neocities: {e:#}");
-    }
+    result.context("Failed to upload to Neocities")
 }
 
 // ---------------------------------------------------------------- client
@@ -124,14 +122,14 @@ pub struct NeocitiesUploader {
 }
 
 impl NeocitiesUploader {
-    pub fn new(api_key: impl Into<String>) -> Self {
-        Self {
+    pub fn new(api_key: impl Into<String>) -> Result<Self> {
+        Ok(Self {
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(120))
                 .build()
-                .unwrap_or_else(|_| reqwest::Client::new()),
+                .context("creating Neocities HTTP client")?,
             api_key: api_key.into(),
-        }
+        })
     }
 
     /// Upload files to the live site.
@@ -201,6 +199,7 @@ impl NeocitiesUploader {
 
         if failed > 0 {
             println!("WARNING: {failed} file(s) failed to upload.");
+            bail!("{failed} file(s) failed to upload.");
         } else {
             println!("SUCCESS: All files uploaded to Neocities!");
         }
@@ -213,6 +212,11 @@ impl NeocitiesUploader {
             .with_context(|| format!("'{}' is not inside the build directory", file.display()))?
             .to_string_lossy()
             .replace('\\', "/");
+
+        // Field names are sent without encoding to preserve Neocities paths.
+        if rel.contains('"') || rel.chars().any(char::is_control) {
+            bail!("unsafe upload filename");
+        }
 
         let bytes = tokio::fs::read(file)
             .await
@@ -250,7 +254,7 @@ async fn ensure_success(response: reqwest::Response, action: &str) -> Result<()>
     let status = response.status();
     let body: serde_json::Value = response.json().await.unwrap_or(serde_json::Value::Null);
 
-    if body.get("result").and_then(|v| v.as_str()) == Some("success") {
+    if status.is_success() && body.get("result").and_then(|v| v.as_str()) == Some("success") {
         return Ok(());
     }
 
