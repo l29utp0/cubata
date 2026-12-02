@@ -80,19 +80,15 @@ A source directory **must** contain:
 | Path | Purpose |
 | --- | --- |
 | `index.*` | Mandatory landing page. |
-| `archive.*` | Archive page. |
-| `about.*` | About page. |
 | `header.*` | Site header markup, wrapped in `<header id="header">`. |
 | `footer.*` | Site footer markup, wrapped in `<footer id="footer">`. |
-
 | `style/style.css` | The site stylesheet. |
-| `images/favicon.png/ico` | The site favicon. |
-| `images/logo.*` | The profile image. |
 
 It **may** contain:
 
 | Path | Purpose |
 | --- | --- |
+| `archive.*`, `about.*`, or other root pages | Optional pages. |
 | `images/` | Images, copied flat into the build. Holds the favicon; the icon link points at whichever of `favicon.png` or `favicon.ico` is present. |
 | `posts/` | Dated posts (see below). |
 
@@ -170,7 +166,8 @@ These custom tags are read out of `header.*` and removed from the emitted markup
 
 A feed is generated only when `<rss-title>`, `<rss-description>` and `<rss-link>` are **all**
 present. Each post becomes an `<item>` whose description is that post's article HTML (minus the
-generated title, date, and nav). If any of the three is missing, no feed is produced — and the tags
+generated title, date, and nav). Author-written headings and literal text are preserved.
+If any of the three is missing, no feed is produced — and the tags
 are left in the markup, so make sure the set is complete.
 
 `<archive>` is expanded anywhere on a page. `<style>` is a directive only in the header/footer; a
@@ -204,12 +201,6 @@ cubata <path-to-cubata> [flags]
 
 `--recent` affects **uploads only** — a build always produces every page, and `--recent` without
 `--upload` has no effect. An invalid `--recent=N` prints a warning and falls back to `2`.
-The older boundary post gets its updated next-post link when you publish N new posts together.
-Images are selected from HTML references (including `srcset`) on every selected page, including
-the header and footer. Local URLs must resolve to an existing flat file in `images/`; external
-URLs are excluded, and the first `<base href>` controls relative URL resolution. Stylesheets
-and images referenced only by CSS still require a full upload.
-
 Unknown options, extra source paths, and failed uploads exit with a nonzero status. Use `--`
 before a source path beginning with a dash; `--upload-config` must be used on its own.
 

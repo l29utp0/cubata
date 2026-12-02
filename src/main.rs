@@ -59,7 +59,7 @@ fn run() -> Result<()> {
     let recent_only = flags
         .iter()
         .any(|a| a.as_str() == "--recent" || a.starts_with("--recent="));
-    // Two newest posts by default; recent uploads also include one older boundary post.
+    // Two posts by default, so the newest post keeps a working "Anterior" link.
     let mut recent_count = 2usize;
     if let Some(arg) = flags.iter().find(|a| a.starts_with("--recent=")) {
         let value = &arg["--recent=".len()..];
