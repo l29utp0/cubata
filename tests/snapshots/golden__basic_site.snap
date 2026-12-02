@@ -51,7 +51,7 @@ expression: output
 </header>
 <article id="content">
 <h1><a aria-hidden="true" class="anchor" href="#archive" id="archive"></a>Archive</h1>
-<p><div id="postlistdiv">
+<div id="postlistdiv">
 <h3>2025</h3>
 <ul>
 <li>02-01-2025 <a href="./posts/02-01-2025-second.html">» Exact Second Title</a></li>
@@ -61,7 +61,7 @@ expression: output
 <li>31-12-2024 <a href="./posts/31-12-2024-first.html">» First</a></li>
 </ul>
 </div>
-</p>
+
 </article>
 <footer id="footer">
 
@@ -143,13 +143,13 @@ expression: output
 <p><a href="/about.html">About</a> and <a href="/archive.html">the archive</a>.</p>
 <p><img alt="Badge" src="./images/badge.svg" /></p>
 <p><span data-raw="yes">Raw HTML survives.</span></p>
-<p><div id="postlistdiv">
+<div id="postlistdiv">
 <ul>
 <li>02-01-2025 <a href="./posts/02-01-2025-second.html">» Exact Second Title</a></li>
 <li class="moreposts"><a href="./archive.html">+++</a></li>
 </ul>
 </div>
-</p>
+
 </article>
 <footer id="footer">
 

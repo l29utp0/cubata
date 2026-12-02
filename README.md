@@ -80,19 +80,15 @@ A source directory **must** contain:
 | Path | Purpose |
 | --- | --- |
 | `index.*` | Mandatory landing page. |
-| `archive.*` | Archive page. |
-| `about.*` | About page. |
 | `header.*` | Site header markup, wrapped in `<header id="header">`. |
 | `footer.*` | Site footer markup, wrapped in `<footer id="footer">`. |
-
 | `style/style.css` | The site stylesheet. |
-| `images/favicon.png/ico` | The site favicon. |
-| `images/logo.*` | The profile image. |
 
 It **may** contain:
 
 | Path | Purpose |
 | --- | --- |
+| `archive.*`, `about.*`, or other root pages | Optional pages. |
 | `images/` | Images, copied flat into the build. Holds the favicon; the icon link points at whichever of `favicon.png` or `favicon.ico` is present. |
 | `posts/` | Dated posts (see below). |
 
@@ -117,7 +113,9 @@ Rules:
 Root pages are free-form; any supported extension works. The `<title>` comes from the filename:
 hyphens become spaces and each word is capitalised (`about-me.md` → `About Me`). Posts additionally
 get an automatic `<h1>` and date line. The page body is inserted into `<article id="content">`,
-between the header and the footer.
+between the header and the footer. HTML input uses the contents of `#content` when present;
+otherwise it is treated as a fragment. Indentation inside `pre`, `textarea`, scripts, and styles
+is preserved.
 
 Markdown links written as `./page` or `../page` are rewritten to the root-absolute `/page.html`
 (targets that already end in `.html` are left alone); raw HTML `href="./…"` and `href="../…"` are
@@ -182,7 +180,7 @@ are left in the markup, so make sure the set is complete.
 
 `<style>name</style>` points the page's stylesheet link at `style/name.css`, with or without a
 favicon. A `<style>` block that isn't a bare filename (inline CSS) is left untouched, whether it
-appears in the header/footer or in page content.
+appears in the header/footer or in page content. Inline CSS may precede the stylesheet directive.
 
 `<rss>…</rss>` is a wrapper for your feed link (for example
 `<rss><a href="./feed.xml">RSS</a></rss>`): it is stripped from every page when no feed was

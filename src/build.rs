@@ -978,7 +978,7 @@ mod tests {
 
         let newer = site.read_built("posts/04-10-2025-C&D.html");
         assert!(newer.contains("<title>C&amp;D</title>"));
-        assert!(newer.contains("<h1 data-cubata-generated=\"title\">C&amp;D</h1>"));
+        assert!(newer.contains("<h1>C&amp;D</h1>"));
         assert!(newer.contains("href=\"./03-10-2025-A%26B.html\""));
 
         let index = site.read_built("index.html");
