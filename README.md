@@ -147,10 +147,17 @@ flattened, so `posts/2025/03-10-2025-x.md` builds to `posts/03-10-2025-x.html`.
 Posts normally show the title, the date (`3 outubro 2025`), and a previous/next nav:
 
 ```html
-<nav id="nextprev">« Anterior | <a href="../index.html">Início</a> | Próximo »</nav>
+<nav id="nextprev">
+<a class="prev" href="./31-12-2024-first.html">« Anterior</a>
+<a href="../index.html">Início</a>
+<a class="next" href="./02-01-2025-second.html">Próximo »</a>
+</nav>
 ```
 
 Posts are sorted newest first; `« Anterior` goes to the older post and `Próximo »` to the newer one.
+The side links carry `prev` and `next` classes so a stylesheet can float them to the edges while
+Início stays centered; the bundled sample stylesheet (`site/style/style.css`) does this with
+`#nextprev .prev { float: left; }` and `#nextprev .next { float: right; }`.
 A post without a valid `dd-MM-yyyy` date and `-`/`_` separator, or whose name is empty, is skipped
 with a warning.
 

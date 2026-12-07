@@ -447,20 +447,20 @@ impl<'a> Zone<'a> {
 
     /// BuildPostNavigation. The index comes from the sorted post list.
     fn post_navigation(&self, index: usize) -> String {
-        let mut nav = String::from("<nav id=\"nextprev\">");
+        let mut nav = String::from("<nav id=\"nextprev\">\n");
 
         if index + 1 < self.posts.len() {
             nav.push_str(&format!(
-                "<a href=\"./{}\">« Anterior</a> | ",
+                "<a class=\"prev\" href=\"./{}\">« Anterior</a>\n",
                 paths::url_path_segment(&self.posts[index + 1].archive)
             ));
         }
 
-        nav.push_str("<a href=\"../index.html\">Início</a>");
+        nav.push_str("<a class=\"home\" href=\"../index.html\">Início</a>\n");
 
         if index > 0 {
             nav.push_str(&format!(
-                " | <a href=\"./{}\">Próximo »</a>",
+                "<a class=\"next\" href=\"./{}\">Próximo »</a>\n",
                 paths::url_path_segment(&self.posts[index - 1].archive)
             ));
         }
@@ -940,9 +940,15 @@ mod tests {
         assert!(post.contains("<title>Hello World</title>"));
         assert!(post.contains("<h1 data-cubata-generated=\"title\">Hello World</h1>"));
         assert!(post.contains("<h4 data-cubata-generated=\"date\">3 outubro 2025</h4>"));
-        assert!(post.contains("<a href=\"./02-10-2025-Older.html\">« Anterior</a>"));
+        assert!(post.contains("<a class=\"prev\" href=\"./02-10-2025-Older.html\">« Anterior</a>"));
         assert!(post.contains("<a href=\"../index.html\">Início</a>"));
+        assert!(!post.contains(" | "));
         assert!(!post.contains("Próximo »"));
+
+        let older = site.read_built("posts/02-10-2025-Older.html");
+        assert!(older
+            .contains("<a class=\"next\" href=\"./03-10-2025-Hello-World.html\">Próximo »</a>"));
+        assert!(!older.contains("« Anterior"));
 
         let feed = site.read_built("feed.xml");
         assert!(feed.contains("<title>Hello World</title>"));

@@ -183,7 +183,10 @@ expression: output
 }
 </code></pre>
 <style>p { color: red; }</style>
-<nav id="nextprev"><a href="./31-12-2024-first.html">« Anterior</a> | <a href="../index.html">Início</a></nav>
+<nav id="nextprev">
+<a class="prev" href="./31-12-2024-first.html">« Anterior</a>
+<a href="../index.html">Início</a>
+</nav>
 </article>
 <footer id="footer">
 
@@ -226,7 +229,10 @@ expression: output
 </tr>
 </tbody>
 </table>
-<nav id="nextprev"><a href="../index.html">Início</a> | <a href="./02-01-2025-second.html">Próximo »</a></nav>
+<nav id="nextprev">
+<a href="../index.html">Início</a>
+<a class="next" href="./02-01-2025-second.html">Próximo »</a>
+</nav>
 </article>
 <footer id="footer">
 
