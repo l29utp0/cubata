@@ -297,7 +297,7 @@ fn archive_html(
         if let Some(more) = more {
             if emitted < posts.len() {
                 out.push_str(&format!(
-                    "<li class=\"moreposts\"><a href=\"{}.html\">+++</a></li>\n",
+                    "<li class=\"moreposts\"><a href=\"{}.html\">» mais publicações</a></li>\n",
                     escape_xml(more)
                 ));
             }
