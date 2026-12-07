@@ -941,7 +941,7 @@ mod tests {
         assert!(post.contains("<h1 data-cubata-generated=\"title\">Hello World</h1>"));
         assert!(post.contains("<h4 data-cubata-generated=\"date\">3 outubro 2025</h4>"));
         assert!(post.contains("<a class=\"prev\" href=\"./02-10-2025-Older.html\">« Anterior</a>"));
-        assert!(post.contains("<a href=\"../index.html\">Início</a>"));
+        assert!(post.contains("<a class=\"home\" href=\"../index.html\">Início</a>"));
         assert!(!post.contains(" | "));
         assert!(!post.contains("Próximo »"));
 

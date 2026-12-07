@@ -1,6 +1,6 @@
 ---
 source: tests/golden.rs
-expression: output
+expression: "fixture_output(\"site\")"
 ---
 === about.html ===
 <!DOCTYPE html>
@@ -146,7 +146,7 @@ expression: output
 <div id="postlistdiv">
 <ul>
 <li>02-01-2025 <a href="./posts/02-01-2025-second.html">» Exact Second Title</a></li>
-<li class="moreposts"><a href="./archive.html">+++</a></li>
+<li class="moreposts"><a href="./archive.html">» mais publicações</a></li>
 </ul>
 </div>
 
@@ -185,7 +185,7 @@ expression: output
 <style>p { color: red; }</style>
 <nav id="nextprev">
 <a class="prev" href="./31-12-2024-first.html">« Anterior</a>
-<a href="../index.html">Início</a>
+<a class="home" href="../index.html">Início</a>
 </nav>
 </article>
 <footer id="footer">
@@ -230,7 +230,7 @@ expression: output
 </tbody>
 </table>
 <nav id="nextprev">
-<a href="../index.html">Início</a>
+<a class="home" href="../index.html">Início</a>
 <a class="next" href="./02-01-2025-second.html">Próximo »</a>
 </nav>
 </article>

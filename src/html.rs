@@ -565,7 +565,7 @@ mod tests {
         assert!(out.contains("» Newest"));
         assert!(!out.contains("» Older"));
         assert!(out.contains("href=\"archive.html\""));
-        assert!(out.contains("+++"));
+        assert!(out.contains("» mais publicações"));
     }
 
     #[test]
