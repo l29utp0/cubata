@@ -1,3 +1,5 @@
+/* Main */
+
 :root {
     --main-text-color: #0d0d0d;
     --main-bg-color: #ffffff;
@@ -200,4 +202,182 @@ figcaption {
     .logo figcaption {
     margin-left: 0rem;
 }
+}
+
+/* Comments*/
+
+/* Title button that opens and closes the form */
+#c_widget #c_widgetTitle {
+    font-size: 1.2rem;
+    font-weight: bold;
+    border: 1px solid var(--main-transparent);
+    padding: 5px;
+}
+#c_widgetTitle::after {
+    content: " +";
+}
+#c_widgetTitle[aria-expanded="true"]::after {
+    content: " −";
+}
+
+/* Main */
+#c_widget {
+    box-sizing: border-box;
+    font-family: system-ui, sans-serif;
+    font-size: 18px;
+    line-height: 1.6;
+    color: var(--main-text-color);
+    background: var(--main-bg-color);
+    border: 1px solid var(--main-transparent)!important;
+    padding: 10px;
+}
+#c_widget *,
+#c_widget *::before,
+#c_widget *::after {
+    box-sizing: border-box;
+
+}
+
+/* Buttons */
+#c_widget button,
+#c_widget input[type=submit] {
+    font-size: 0.95rem;
+    color: var(--main-text-color);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+}
+#c_widget button:hover,
+#c_widget input[type=submit]:hover {
+    background: var(--main-transparent);
+}
+#c_widget button:disabled,
+#c_widget input[type=submit]:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+#c_widget button:disabled:hover,
+#c_widget input[type=submit]:disabled:hover {
+    background: transparent;
+}
+
+/* Input section */
+#c_inputArea,
+#c_inputDiv {
+    margin-bottom: .5rem;
+}
+#c_widgetTitle {
+    margin: 0.5rem 0;
+    font-size: 1.5rem;
+    font-weight: bold;
+}
+.c-inputWrapper {
+    display: inline-block;
+    margin-bottom: 0.5rem;
+
+}
+.c-label {
+    display: block;
+    font-size: 0.95rem;
+    color: var(--main-small-text-color);
+}
+.c-input {
+    width: 100%;
+    padding: 6px 8px;
+    font-family: inherit;
+    font-size: 1rem;
+    color: var(--main-text-color);
+    background: transparent;
+    border: 1px solid var(--main-transparent);
+}
+.c-input:focus {
+    outline: 1px solid var(--main-small-text-color);
+}
+.c-textInput {
+    min-height: 6rem;
+    resize: vertical;
+}
+#c_submitButton {
+    display: block;
+    padding: 5px!important;
+    border: 1px solid var(--main-transparent)!important;
+    font-weight: 400;
+    margin-bottom: 0.8rem;
+}
+#c_replyingText {
+    font-size: 0.95rem;
+    color: var(--main-small-text-color);
+}
+
+/* Comment section */
+.c-comment {
+    padding: 1rem 0;
+    border-top: 1px solid var(--main-transparent);
+}
+.c-replyContainer {
+    margin-top: 0.5rem;
+}
+.c-reply {
+    display: block;
+    margin-bottom: 1rem;
+    padding-left: 1rem;
+    border-left: 1px solid var(--main-transparent);
+}
+.c-reply:last-child {
+    margin-bottom: 0;
+}
+.c-name {
+    display: inline-block;
+    margin: 0 10px 0 0;
+    padding: 0;
+    font-size: 1rem;
+    font-weight: bold;
+}
+.c-site {
+    font-size: 0.95rem;
+}
+.c-site:hover {
+    background: var(--main-transparent);
+}
+.c-timestamp {
+    float: right;
+    font-size: 13px;
+    color: var(--main-small-text-color);
+}
+.c-text {
+    clear: both;
+    margin: 0.4rem 0 0;
+    overflow-wrap: break-word;
+}
+.c-replyButton {
+    margin-top: 0.6rem;
+    margin-right: 4px;
+    border: 1px solid var(--main-transparent)!important;
+    padding: 5px!important;
+}
+.c-expandButton {
+    margin-top: 0.6rem;
+    margin-left: 4px;
+}
+
+/* Pagination */
+#c_pagination {
+    margin-top: 1.4rem;
+    font-size: 0.95rem;
+    text-align: center;
+}
+.c-paginationButton {
+    margin: 0 4px;
+}
+
+/* Small screens */
+@media (max-width: 600px) {
+    #c_widget {
+        font-size: 16px;
+    }
+    .c-timestamp {
+        display: block;
+        float: none;
+    }
 }
