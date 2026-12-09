@@ -14,7 +14,7 @@ complete static site with site-wide header/footer, dated posts, a post archive, 
 - An RSS 2.0 feed built from your posts.
 - An optional `--comments` flag that adds your comments script to post pages.
 - One-command publishing to Neocities, including a `--recent` mode that uploads the two newest
-  posts by default, the next older post, images used by selected pages, and index/archive/about/feed.
+  posts by default, images used by selected pages, and index/archive/about/feed.
 
 ## Requirements
 
@@ -205,7 +205,7 @@ cubata <path-to-cubata> [flags]
 | Flag | Effect |
 | --- | --- |
 | `--upload` | Upload the build directory to Neocities. Requires a stored API key; without one it stops before building. |
-| `--recent[=N]` | With `--upload`, upload the N newest posts (default `2`), one older boundary post, images referenced by selected pages, and index/archive/about/feed. |
+| `--recent[=N]` | With `--upload`, upload the N newest posts (default `2`), images referenced by selected pages, and index/archive/about/feed. |
 | `--no-index`, `--no-archive`, `--no-about`, `--no-rss` | Leave those files out of the `--recent` upload set. |
 | `--comments` | Add `<script src="../comments.js"></script>` as the last element inside `<body>` on every post page. Root pages are left unchanged. |
 | `--upload-config` | Prompt for and store a Neocities API key. No build is run. |
@@ -216,6 +216,9 @@ it, and root pages (`index.html`, `archive.html`, `about.html`) never receive th
 
 `--recent` affects **uploads only** — a build always produces every page, and `--recent` without
 `--upload` has no effect. An invalid `--recent=N` prints a warning and falls back to `2`.
+`--recent=N` uploads exactly N post pages. If more than N posts are new since the previous
+upload (or on a first upload), the oldest uploaded post's "Anterior" link may point at an older
+post that is not part of that upload set.
 Unknown options, extra source paths, and failed uploads exit with a nonzero status. Use `--`
 before a source path beginning with a dash; `--upload-config` must be used on its own.
 
@@ -237,7 +240,7 @@ Then build and publish:
 
 ```sh
 cubata ./my-site --upload              # every file in the build
-cubata ./my-site --upload --recent     # two newest posts + older boundary, page images, root pages/feed
+cubata ./my-site --upload --recent     # two newest posts, page images, root pages/feed
 cubata ./my-site --upload --recent=3 --no-about
 ```
 

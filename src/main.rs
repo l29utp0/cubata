@@ -60,7 +60,8 @@ fn run() -> Result<()> {
     let recent_only = flags
         .iter()
         .any(|a| a.as_str() == "--recent" || a.starts_with("--recent="));
-    // Two posts by default, so the newest post keeps a working "Anterior" link.
+    // Two posts by default, so the newest post's "Anterior" link resolves inside
+    // the upload set.
     let mut recent_count = 2usize;
     if let Some(arg) = flags.iter().find(|a| a.starts_with("--recent=")) {
         let value = &arg["--recent=".len()..];
@@ -114,7 +115,7 @@ async fn build_once(opts: &build::Options, upload: bool, recent_only: bool) -> R
             "\nTo automatically upload to Neocities, use: cubata {} --upload",
             opts.source.display()
         );
-        println!("To upload the newest post(s), one older boundary post, and images used by selected pages (plus index/archive/about/RSS), add: --recent[=N] (default 2)");
+        println!("To upload the newest post(s) and images used by selected pages (plus index/archive/about/RSS), add: --recent[=N] (default 2)");
         println!(
             "  (add --no-index, --no-archive, --no-about, and/or --no-rss to leave those out)"
         );

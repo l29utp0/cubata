@@ -478,12 +478,8 @@ impl<'a> Zone<'a> {
     fn recent_uploads(&self) -> Result<Vec<String>> {
         let mut files: Vec<String> = Vec::new();
 
-        // The older boundary post needs its updated link to the newly uploaded posts.
-        for post in self
-            .posts
-            .iter()
-            .take(self.opts.recent_count.saturating_add(1))
-        {
+        // Exactly the N newest posts, newest first.
+        for post in self.posts.iter().take(self.opts.recent_count) {
             let rel = format!("{POSTS_FOLDER}/{}", post.archive);
             files.push(rel);
         }
@@ -1065,12 +1061,37 @@ mod tests {
             "feed.xml".to_string(),
             "images/photo.png".to_string(),
             "index.html".to_string(),
-            "posts/01-10-2025-Oldest.html".to_string(),
             "posts/02-10-2025-Middle.html".to_string(),
             "posts/03-10-2025-Newest.html".to_string(),
         ];
         want.sort();
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn recent_uploads_contain_only_the_requested_posts() {
+        let site = minimal_site("recent-limit");
+        site.write("posts/01-10-2025-Oldest.md", "Old.\n");
+        site.write("posts/02-10-2025-Third.md", "Third.\n");
+        site.write("posts/03-10-2025-Second.md", "Second.\n");
+        site.write("posts/04-10-2025-Newest.md", "Newest.\n");
+
+        let out = run(&site);
+
+        let mut posts: Vec<&str> = out
+            .recent_uploads
+            .iter()
+            .map(String::as_str)
+            .filter(|path| path.starts_with("posts/"))
+            .collect();
+        posts.sort();
+        assert_eq!(
+            posts,
+            vec![
+                "posts/03-10-2025-Second.html",
+                "posts/04-10-2025-Newest.html",
+            ]
+        );
     }
 
     #[test]
