@@ -25,6 +25,7 @@ pub struct Options {
     pub include_archive: bool,
     pub include_about: bool,
     pub include_rss: bool,
+    pub include_comments: bool,
 }
 
 pub struct BuildOutput {
@@ -430,7 +431,11 @@ impl<'a> Zone<'a> {
 
         page.push_str("</article>\n");
         page.push_str(&replace_relative_paths(&self.footer, is_root));
-        page.push_str("</div>\n</body>\n</html>");
+        page.push_str("</div>\n");
+        if self.opts.include_comments && !is_root {
+            page.push_str(&format!("<script src=\"{prefix}comments.js\"></script>\n"));
+        }
+        page.push_str("</body>\n</html>");
 
         let archive_base = stem.split('_').next().unwrap_or(stem);
         let show_years = archive_base.eq_ignore_ascii_case("archive");
@@ -858,6 +863,7 @@ mod tests {
             include_archive: true,
             include_about: true,
             include_rss: true,
+            include_comments: false,
         }
     }
 
@@ -898,6 +904,32 @@ mod tests {
         assert!(index.contains("href=\"./index.html\""));
         assert!(!index.contains("rss-title"));
         assert_eq!(index.matches("<p>").count(), 1);
+    }
+
+    #[test]
+    fn comments_script_is_opt_in_and_posts_only() {
+        let site = minimal_site("comments");
+        site.write("archive.md", "# Archive\n");
+        site.write("posts/03-10-2025-Post.md", "Body.\n");
+
+        run(&site);
+        let post = site.read_built("posts/03-10-2025-Post.html");
+        assert!(!post.contains("comments.js"));
+
+        let mut opts = options(site.source());
+        opts.include_comments = true;
+        process_zone(&opts).unwrap();
+
+        let post = site.read_built("posts/03-10-2025-Post.html");
+        assert!(post.contains("<script src=\"../comments.js\"></script>"));
+        assert!(post.contains("</div>\n<script src=\"../comments.js\"></script>\n</body>"));
+
+        let index = site.read_built("index.html");
+        assert!(!index.contains("comments.js"));
+        assert!(index.contains("</div>\n</body>"));
+
+        let archive = site.read_built("archive.html");
+        assert!(!archive.contains("comments.js"));
     }
 
     #[test]

@@ -31,6 +31,7 @@ fn run() -> Result<()> {
                 "--upload-config"
                     | "--upload"
                     | "--recent"
+                    | "--comments"
                     | "--no-index"
                     | "--no-archive"
                     | "--no-about"
@@ -91,6 +92,7 @@ fn run() -> Result<()> {
         include_archive: !has("--no-archive"),
         include_about: !has("--no-about"),
         include_rss: !has("--no-rss"),
+        include_comments: has("--comments"),
     };
 
     let runtime = tokio::runtime::Runtime::new()?;

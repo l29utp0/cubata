@@ -24,7 +24,7 @@ cargo run -- /path/to/cubata --upload --recent=2
 cargo run -- --upload-config                  # store Neocities API key
 ```
 
-CLI flags: `--upload`, `--recent[=N]` (default `2`), `--no-index`,
+CLI flags: `--upload`, `--recent[=N]` (default `2`), `--comments`, `--no-index`,
 `--no-archive`, `--no-about`, `--no-rss`.
 
 Tests are in-module `#[cfg(test)]` unit tests plus end-to-end build tests in
@@ -79,6 +79,9 @@ Rules:
 - `paths::extract_post_filename` truncates the filename at the first `_`.
 - Relative URLs differ by depth: `paths::replace_relative_paths` converts
   `"../` ↔ `"./` for root vs nested pages.
+- `--comments` appends `<script src="../comments.js"></script>` as the last
+  element in `<body>` on post pages only; root pages are unchanged, and the
+  file itself is neither copied nor uploaded.
 - Markdown links `(./x)` / `(../x)` become `(/x.html)` via
   `markdown::rewrite_relative_links`.
 

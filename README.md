@@ -12,6 +12,7 @@ complete static site with site-wide header/footer, dated posts, a post archive, 
 - Dated posts: automatic titles, newest-first ordering, previous/next navigation, and a
   `<archive>` tag you can drop into any page.
 - An RSS 2.0 feed built from your posts.
+- An optional `--comments` flag that adds your comments script to post pages.
 - One-command publishing to Neocities, including a `--recent` mode that uploads the two newest
   posts by default, the next older post, images used by selected pages, and index/archive/about/feed.
 
@@ -206,7 +207,12 @@ cubata <path-to-cubata> [flags]
 | `--upload` | Upload the build directory to Neocities. Requires a stored API key; without one it stops before building. |
 | `--recent[=N]` | With `--upload`, upload the N newest posts (default `2`), one older boundary post, images referenced by selected pages, and index/archive/about/feed. |
 | `--no-index`, `--no-archive`, `--no-about`, `--no-rss` | Leave those files out of the `--recent` upload set. |
+| `--comments` | Add `<script src="../comments.js"></script>` as the last element inside `<body>` on every post page. Root pages are left unchanged. |
 | `--upload-config` | Prompt for and store a Neocities API key. No build is run. |
+
+`--comments` affects the build, not uploads: the tag points at `comments.js` in the build root
+(next to `index.html`), so that file must already be hosted there. Cubata does not copy or upload
+it, and root pages (`index.html`, `archive.html`, `about.html`) never receive the tag.
 
 `--recent` affects **uploads only** — a build always produces every page, and `--recent` without
 `--upload` has no effect. An invalid `--recent=N` prints a warning and falls back to `2`.
