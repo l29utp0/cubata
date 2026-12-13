@@ -12,9 +12,11 @@ complete static site with site-wide header/footer, dated posts, a post archive, 
 - Dated posts: automatic titles, newest-first ordering, previous/next navigation, and a
   `<archive>` tag you can drop into any page.
 - An RSS 2.0 feed built from your posts.
-- An optional `--comments` flag that adds your comments script to post pages.
+- An optional `--comments` flag that copies your comments script into the build and adds it to
+  post pages.
 - One-command publishing to Neocities, including a `--recent` mode that uploads the two newest
-  posts by default, images used by selected pages, and index/archive/about/feed.
+  posts by default, images used by selected pages, index/archive/about/feed, and `comments.js`
+  when `--comments` is used.
 
 ## Requirements
 
@@ -90,12 +92,16 @@ It **may** contain:
 | `archive.*`, `about.*`, or other root pages | Optional pages. |
 | `images/` | Images, copied flat into the build. Holds the favicon; the icon link points at whichever of `favicon.png` or `favicon.ico` is present. |
 | `posts/` | Dated posts (see below). |
+| `comments.js` | Optional comments widget script; copied to the build root when `--comments` is used. |
 
 Rules:
 
 - Supported extensions, for pages, headers, and footers alike: `.htm`, `.html`, `.htmls`, `.md`, `.txt`.
 - Files and directories starting with `.` are hidden and skipped.
 - `images/` and `style/` are copied **flat**, not recursively — subfolders are not copied.
+- `comments.js` at the source root is not a page. With `--comments`, it is copied to the build
+  root; without the flag it is ignored. With the flag, a missing file warns but does not stop
+  the build.
 - Symbolic links inside the source are skipped. The `images/` and `style/` directories and
   required stylesheet must be real paths; linked build destinations are rejected, and
   uploads never follow links. A linked favicon is not used.
@@ -205,20 +211,23 @@ cubata <path-to-cubata> [flags]
 | Flag | Effect |
 | --- | --- |
 | `--upload` | Upload the build directory to Neocities. Requires a stored API key; without one it stops before building. |
-| `--recent[=N]` | With `--upload`, upload the N newest posts (default `2`), images referenced by selected pages, and index/archive/about/feed. |
+| `--recent[=N]` | With `--upload`, upload the N newest posts (default `2`), images referenced by selected pages, index/archive/about/feed, and `comments.js` when `--comments` is used. |
 | `--no-index`, `--no-archive`, `--no-about`, `--no-rss` | Leave those files out of the `--recent` upload set. |
-| `--comments` | Add `<script src="../comments.js"></script>` as the last element inside `<body>` on every post page. Root pages are left unchanged. |
+| `--comments` | Copy `comments.js` from the source root into the build and add `<script src="../comments.js"></script>` as the last element inside `<body>` on every post page. Root pages do not get the tag. |
 | `--upload-config` | Prompt for and store a Neocities API key. No build is run. |
 
-`--comments` affects the build, not uploads: the tag points at `comments.js` in the build root
-(next to `index.html`), so that file must already be hosted there. Cubata does not copy or upload
-it, and root pages (`index.html`, `archive.html`, `about.html`) never receive the tag.
+`--comments` copies `comments.js` from the source root to the build root (next to `index.html`),
+so a plain `--upload` publishes it to the Neocities root. It also adds the tag on every post page;
+root pages (`index.html`, `archive.html`, `about.html`) never receive the tag. If the file is
+missing, the build warns but still adds the tag. Builds without `--comments` do not copy it.
+See [COMMENTS_SETUP.md](COMMENTS_SETUP.md) for the full setup guide.
 
 `--recent` affects **uploads only** — a build always produces every page, and `--recent` without
 `--upload` has no effect. An invalid `--recent=N` prints a warning and falls back to `2`.
 `--recent=N` uploads exactly N post pages. If more than N posts are new since the previous
 upload (or on a first upload), the oldest uploaded post's "Anterior" link may point at an older
 post that is not part of that upload set.
+`--recent` includes `comments.js` only when `--comments` is used.
 Unknown options, extra source paths, and failed uploads exit with a nonzero status. Use `--`
 before a source path beginning with a dash; `--upload-config` must be used on its own.
 
@@ -240,6 +249,7 @@ Then build and publish:
 
 ```sh
 cubata ./my-site --upload              # every file in the build
+cubata ./my-site --comments --upload   # every file, with post comments
 cubata ./my-site --upload --recent     # two newest posts, page images, root pages/feed
 cubata ./my-site --upload --recent=3 --no-about
 ```
@@ -254,8 +264,8 @@ dashboard.
 - The build directory is `<source-name>-built`, next to the source, and is **never cleaned**. Stale
   pages stay behind (and are uploaded by a plain `--upload`), but handmade HTML pages dropped into
   the directory survive rebuilds.
-- Root pages, `posts/`, `images/`, `style/` and `feed.xml` are written there; the site is complete
-  and static, with no runtime dependencies.
+- Root pages, `posts/`, `images/`, `style/`, `comments.js` (with `--comments`), and `feed.xml` are
+  written there; the site is complete and static, with no runtime dependencies.
 
 ## How it works
 

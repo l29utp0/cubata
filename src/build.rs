@@ -12,9 +12,9 @@ use time::Date;
 use crate::html;
 use crate::markdown;
 use crate::paths::{
-    self, extract_post_filename, extract_title, replace_relative_paths, FAVICON_ICO, FAVICON_PNG,
-    FOOTER_FILENAME, HEADER_FILENAME, IMAGES_FOLDER, INDEX_FILENAME, POSTS_FOLDER, RSS_FEED_FILE,
-    STYLE_FILENAME, STYLE_FOLDER,
+    self, extract_post_filename, extract_title, replace_relative_paths, COMMENTS_FILENAME,
+    FAVICON_ICO, FAVICON_PNG, FOOTER_FILENAME, HEADER_FILENAME, IMAGES_FOLDER, INDEX_FILENAME,
+    POSTS_FOLDER, RSS_FEED_FILE, STYLE_FILENAME, STYLE_FOLDER,
 };
 use crate::rss;
 
@@ -57,6 +57,7 @@ struct Zone<'a> {
     footer: String,
     favicon: Option<&'static str>,
     custom_stylesheet: Option<String>,
+    comments_script: Option<PathBuf>,
     posts: Vec<Post>,
     built: Vec<(Post, PathBuf)>,
     drafts: Vec<Draft>,
@@ -73,6 +74,7 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         footer: String::new(),
         favicon: None,
         custom_stylesheet: None,
+        comments_script: None,
         posts: Vec::new(),
         built: Vec::new(),
         drafts: Vec::new(),
@@ -127,7 +129,7 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
     };
 
     let recent_uploads = zone.recent_uploads()?;
-    let build_dir = write_output(opts, &zone.pages, &feed)?;
+    let build_dir = write_output(opts, &zone.pages, &feed, zone.comments_script.as_deref())?;
 
     Ok(BuildOutput {
         build_dir,
@@ -160,6 +162,23 @@ impl<'a> Zone<'a> {
         }
         if !style_dir.join(STYLE_FILENAME).is_file() {
             bail!("You need to have a style.css file in your style folder.");
+        }
+
+        if self.opts.include_comments {
+            self.comments_script = files
+                .iter()
+                .find(|file| {
+                    file.file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name == COMMENTS_FILENAME)
+                })
+                .cloned();
+            if self.comments_script.is_none() {
+                println!(
+                    "WARNING: You enabled --comments but there is no '{}' in your cubata root; post pages will link to a missing script.",
+                    COMMENTS_FILENAME
+                );
+            }
         }
 
         for file in files {
@@ -229,6 +248,10 @@ impl<'a> Zone<'a> {
     }
 
     fn process_file(&mut self, file: &Path, is_root: bool) -> Result<()> {
+        if file.file_name().and_then(|name| name.to_str()) == Some(COMMENTS_FILENAME) {
+            return Ok(());
+        }
+
         let stem = file
             .file_stem()
             .and_then(|s| s.to_str())
@@ -502,6 +525,9 @@ impl<'a> Zone<'a> {
         if self.opts.include_rss && !self.rss.is_empty() {
             files.push(RSS_FEED_FILE.to_string());
         }
+        if self.comments_script.is_some() {
+            files.push(COMMENTS_FILENAME.to_string());
+        }
 
         let images_dir = self.opts.source.join(IMAGES_FOLDER);
         let available: HashSet<String> = if images_dir.is_dir() {
@@ -677,7 +703,12 @@ fn load_file_content(path: &Path, warn_missing_content: bool) -> String {
 }
 
 /// WriteOutput
-fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Result<PathBuf> {
+fn write_output(
+    opts: &Options,
+    pages: &[(String, String)],
+    feed: &str,
+    comments_script: Option<&Path>,
+) -> Result<PathBuf> {
     let source = &opts.source;
     let zone_name = source
         .file_name()
@@ -702,9 +733,18 @@ fn write_output(opts: &Options, pages: &[(String, String)], feed: &str) -> Resul
     if !feed.is_empty() {
         paths::check_site_path(&build_dir, &build_dir.join(RSS_FEED_FILE))?;
     }
+    if let Some(script) = comments_script {
+        paths::check_site_path(source, script)?;
+        paths::check_site_path(&build_dir, &build_dir.join(COMMENTS_FILENAME))?;
+    }
 
     copy_flat(&source.join(IMAGES_FOLDER), &build_dir.join(IMAGES_FOLDER))?;
     copy_flat(&source.join(STYLE_FOLDER), &build_dir.join(STYLE_FOLDER))?;
+
+    if let Some(script) = comments_script {
+        let target = build_dir.join(COMMENTS_FILENAME);
+        fs::copy(script, &target).with_context(|| format!("copying {}", script.display()))?;
+    }
 
     fs::create_dir_all(build_dir.join(POSTS_FOLDER))?;
     for (filename, html) in pages {
@@ -907,14 +947,27 @@ mod tests {
         let site = minimal_site("comments");
         site.write("archive.md", "# Archive\n");
         site.write("posts/03-10-2025-Post.md", "Body.\n");
+        site.write(COMMENTS_FILENAME, "// comments\n");
 
-        run(&site);
+        let off = run(&site);
+        assert!(!site.build_dir().join(COMMENTS_FILENAME).exists());
+        assert!(!off
+            .recent_uploads
+            .iter()
+            .any(|path| path.as_str() == COMMENTS_FILENAME));
+
         let post = site.read_built("posts/03-10-2025-Post.html");
         assert!(!post.contains("comments.js"));
 
         let mut opts = options(site.source());
         opts.include_comments = true;
-        process_zone(&opts).unwrap();
+        let on = process_zone(&opts).unwrap();
+
+        assert_eq!(site.read_built(COMMENTS_FILENAME), "// comments\n");
+        assert!(on
+            .recent_uploads
+            .iter()
+            .any(|path| path.as_str() == COMMENTS_FILENAME));
 
         let post = site.read_built("posts/03-10-2025-Post.html");
         assert!(post.contains("<script src=\"../comments.js\"></script>"));
@@ -926,6 +979,57 @@ mod tests {
 
         let archive = site.read_built("archive.html");
         assert!(!archive.contains("comments.js"));
+    }
+
+    #[test]
+    fn missing_comments_script_still_builds_post_pages() {
+        let site = minimal_site("comments-missing");
+        site.write("posts/03-10-2025-Post.md", "Body.\n");
+
+        let mut opts = options(site.source());
+        opts.include_comments = true;
+        process_zone(&opts).unwrap();
+
+        assert!(!site.build_dir().join(COMMENTS_FILENAME).exists());
+        let post = site.read_built("posts/03-10-2025-Post.html");
+        assert!(post.contains("<script src=\"../comments.js\"></script>"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skips_a_symlinked_comments_script() {
+        use std::os::unix::fs::symlink;
+
+        let site = minimal_site("comments-symlink");
+        site.write("real-comments.js", "// source\n");
+        symlink(
+            site.source().join("real-comments.js"),
+            site.source().join(COMMENTS_FILENAME),
+        )
+        .unwrap();
+
+        let mut opts = options(site.source());
+        opts.include_comments = true;
+        process_zone(&opts).unwrap();
+
+        assert!(!site.build_dir().join(COMMENTS_FILENAME).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_a_symlinked_comments_script_destination() {
+        use std::os::unix::fs::symlink;
+
+        let site = minimal_site("comments-destination-symlink");
+        site.write(COMMENTS_FILENAME, "// comments\n");
+        fs::create_dir_all(site.build_dir()).unwrap();
+        let outside = site.root.join("outside.js");
+        fs::write(&outside, "outside\n").unwrap();
+        symlink(&outside, site.build_dir().join(COMMENTS_FILENAME)).unwrap();
+
+        let mut opts = options(site.source());
+        opts.include_comments = true;
+        assert!(process_zone(&opts).is_err());
     }
 
     #[test]

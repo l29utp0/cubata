@@ -53,7 +53,8 @@ A source cubata **must** contain:
 - `header.*` and `footer.*` — mandatory header and footer files
 - `style/style.css` — mandatory stylesheet
 
-Optional: `images/` (including `favicon.ico` or `favicon.png`), `posts/`.
+Optional: `images/` (including `favicon.ico` or `favicon.png`), `posts/`, and
+`comments.js` at the source root.
 
 Rules:
 
@@ -65,6 +66,9 @@ Rules:
   Posts with an invalid date or missing separator are skipped with a warning.
   Subdirectories are allowed and their output is flattened into `posts/`.
 - `images/` and `style/` are copied **flat** (not recursively) into the build.
+- `comments.js` is not a page; page processing skips it. With `--comments`, it is
+  copied to the build root; without the flag it is ignored. With the flag, a
+  missing file warns but does not abort the build.
 - Skip source and upload symlinks; reject links in asset roots, the required stylesheet,
   and generated destinations. Choose favicons only from regular source files.
 - Output is written to a sibling directory named after the source directory,
@@ -79,9 +83,11 @@ Rules:
 - `paths::extract_post_filename` truncates the filename at the first `_`.
 - Relative URLs differ by depth: `paths::replace_relative_paths` converts
   `"../` ↔ `"./` for root vs nested pages.
-- `--comments` appends `<script src="../comments.js"></script>` as the last
-  element in `<body>` on post pages only; root pages are unchanged, and the
-  file itself is neither copied nor uploaded.
+- `--comments` copies `comments.js` from the source root to the build root and
+  appends `<script src="../comments.js"></script>` as the last element in
+  `<body>` on post pages only. Root pages do not get the tag. The copied file is
+  included in `--recent`; without the flag it is not copied or added to the
+  recent upload set.
 - Markdown links `(./x)` / `(../x)` become `(/x.html)` via
   `markdown::rewrite_relative_links`.
 

@@ -45,6 +45,7 @@ pub const STYLE_FILENAME: &str = "style.css";
 pub const FAVICON_ICO: &str = "favicon.ico";
 pub const FAVICON_PNG: &str = "favicon.png";
 pub const RSS_FEED_FILE: &str = "feed.xml";
+pub const COMMENTS_FILENAME: &str = "comments.js";
 
 pub fn extract_post_filename(name_no_ext: &str) -> String {
     match name_no_ext.split_once('_') {

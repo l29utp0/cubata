@@ -195,12 +195,15 @@ figcaption {
     }
     .image img {
         margin: 0;
+        margin-left: -2rem;
+        width: calc(100% + 4rem);
+        max-width: calc(100% + 4rem);
     }
     figcaption {
-        margin-left: 0;
+        margin-left: -2rem;
     }
     .logo figcaption {
-    margin-left: 0rem;
+        margin-left: 0rem;
 }
 }
 
@@ -380,4 +383,12 @@ figcaption {
         display: block;
         float: none;
     }
+}
+
+.c-comment {
+    animation: c-fadein 0.5s ease;
+}
+@keyframes c-fadein {
+    from { opacity: 0; }
+    to   { opacity: 1; }
 }
