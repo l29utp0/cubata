@@ -1,10 +1,3 @@
-use std::fs;
-use std::path::Path;
-
-use serde::{Deserialize, Deserializer};
-
-use crate::paths::{self, LANG_FOLDER};
-
 #[derive(Debug)]
 pub struct Locale {
     pub tag: String,
@@ -40,143 +33,68 @@ impl Locale {
             months: MONTHS.map(str::to_string),
         }
     }
-}
 
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase", deny_unknown_fields)]
-struct TranslationFile {
-    #[serde(default, deserialize_with = "deserialize_present_string")]
-    previous: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_present_string")]
-    home: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_present_string")]
-    next: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_present_string")]
-    more_posts: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_present_months")]
-    months: Option<Vec<Option<String>>>,
-}
-
-fn deserialize_present_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    String::deserialize(deserializer).map(Some)
-}
-
-fn deserialize_present_months<'de, D>(
-    deserializer: D,
-) -> Result<Option<Vec<Option<String>>>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    Vec::<Option<String>>::deserialize(deserializer).map(Some)
-}
-
-/// Load the locale for `--lang=<tag>`. English is built in; other locales come
-/// from `lang/<tag>.json`. Any problem with a file rejects the file as a whole
-/// and falls back to English.
-pub fn load(root: &Path, requested: Option<&str>) -> Locale {
-    let Some(tag) = requested else {
-        return Locale::english();
-    };
-    if tag == "en" {
-        return Locale::english();
-    }
-    if !is_valid_tag(tag) {
-        println!("WARNING: Invalid --lang value '{tag}'; building in English.");
-        return Locale::english();
-    }
-
-    let mut locale = Locale::english();
-
-    let path = root.join(LANG_FOLDER).join(format!("{tag}.json"));
-    if let Err(error) = paths::check_site_path(root, &path) {
-        println!(
-            "WARNING: Could not use translation file '{}': {error:#}; building in English.",
-            path.display(),
-        );
-        return locale;
-    }
-    let raw = match fs::read_to_string(&path) {
-        Ok(raw) => raw,
-        Err(error) => {
-            println!(
-                "WARNING: Could not read translation file '{}': {error}; building in English.",
-                path.display(),
-            );
-            return locale;
+    pub fn spanish() -> Self {
+        const MONTHS: [&str; 12] = [
+            "enero",
+            "febrero",
+            "marzo",
+            "abril",
+            "mayo",
+            "junio",
+            "julio",
+            "agosto",
+            "septiembre",
+            "octubre",
+            "noviembre",
+            "diciembre",
+        ];
+        Self {
+            tag: "es".to_string(),
+            previous: "« Anterior".to_string(),
+            home: "Inicio".to_string(),
+            next: "Siguiente »".to_string(),
+            more_posts: "» más publicaciones".to_string(),
+            months: MONTHS.map(str::to_string),
         }
-    };
-    let file: TranslationFile = match serde_json::from_str(&raw) {
-        Ok(file) => file,
-        Err(error) => {
-            println!(
-                "WARNING: Could not use translation file '{}': {error}; building in English.",
-                path.display(),
-            );
-            return locale;
-        }
-    };
-    let supplied_months = file.months.as_ref().map_or(0, Vec::len);
-    if supplied_months > 12 {
-        println!(
-            "WARNING: Could not use translation file '{}': 'Months' must have at most 12 entries; building in English.",
-            path.display(),
-        );
-        return locale;
     }
 
-    let mut missing: Vec<String> = Vec::new();
-    if let Some(value) = file.previous {
-        locale.previous = value;
-    } else {
-        missing.push("Previous".to_string());
-    }
-    if let Some(value) = file.home {
-        locale.home = value;
-    } else {
-        missing.push("Home".to_string());
-    }
-    if let Some(value) = file.next {
-        locale.next = value;
-    } else {
-        missing.push("Next".to_string());
-    }
-    if let Some(value) = file.more_posts {
-        locale.more_posts = value;
-    } else {
-        missing.push("MorePosts".to_string());
-    }
-    if let Some(months) = file.months {
-        for (index, month) in months.into_iter().enumerate() {
-            if let Some(month) = month {
-                locale.months[index] = month;
-            } else {
-                missing.push(format!("Months[{index}]"));
-            }
+    pub fn portuguese() -> Self {
+        const MONTHS: [&str; 12] = [
+            "janeiro",
+            "fevereiro",
+            "março",
+            "abril",
+            "maio",
+            "junho",
+            "julho",
+            "agosto",
+            "setembro",
+            "outubro",
+            "novembro",
+            "dezembro",
+        ];
+        Self {
+            tag: "pt".to_string(),
+            previous: "« Anterior".to_string(),
+            home: "Início".to_string(),
+            next: "Próximo »".to_string(),
+            more_posts: "» mais publicações".to_string(),
+            months: MONTHS.map(str::to_string),
         }
-        for index in supplied_months..12 {
-            missing.push(format!("Months[{index}]"));
-        }
-    } else {
-        missing.push("Months".to_string());
     }
-
-    if !missing.is_empty() {
-        println!(
-            "WARNING: '{}' is missing translations for {}; using English for those.",
-            path.display(),
-            missing.join(", ")
-        );
-    }
-    locale.tag = tag.to_string();
-    locale
 }
 
-fn is_valid_tag(tag: &str) -> bool {
-    !tag.is_empty()
-        && tag
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+/// Select the locale for `--lang=<tag>`. English is the default, and unknown
+/// tags warn and build in English.
+pub fn load(requested: Option<&str>) -> Locale {
+    match requested {
+        None | Some("en") => Locale::english(),
+        Some("es") => Locale::spanish(),
+        Some("pt") => Locale::portuguese(),
+        Some(tag) => {
+            println!("WARNING: Unknown --lang value '{tag}'; building in English.");
+            Locale::english()
+        }
+    }
 }

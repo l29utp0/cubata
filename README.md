@@ -12,9 +12,9 @@ complete static site with site-wide header/footer, dated posts, a post archive, 
 - Dated posts: automatic titles, newest-first ordering, previous/next navigation, and a
   `<archive>` tag you can drop into any page.
 - An RSS 2.0 feed built from your posts.
-- Opt-in localized generated text — dates, post navigation, “more posts”, and the
-  page/feed language — selected with `--lang=<tag>` and a site-supplied translation
-  file; English is the default and the only built-in locale.
+- Built-in localized generated text — dates, post navigation, “more posts”, and the
+  page/feed language — selected with `--lang=<tag>`. English is the default, with
+  Spanish and Portuguese built in.
 - An optional `--comments` flag that copies your comments script into the build and adds it to
   post pages.
 - One-command publishing to Neocities, including a `--recent` mode that uploads the two newest
@@ -96,7 +96,6 @@ It **may** contain:
 | `images/` | Images, copied flat into the build. Holds the favicon; the icon link points at whichever of `favicon.png` or `favicon.ico` is present. |
 | `posts/` | Dated posts (see below). |
 | `comments.js` | Optional comments widget script; copied to the build root when `--comments` is used. |
-| `lang/<tag>.json` | Optional translations or overrides for generated text, selected with `--lang=<tag>`. |
 
 Rules:
 
@@ -106,8 +105,6 @@ Rules:
 - `comments.js` at the source root is not a page. With `--comments`, it is copied to the build
   root; without the flag it is ignored. With the flag, a missing file warns but does not stop
   the build.
-- The `lang/` directory is reserved for translations. It is never treated as a page directory
-  and is not copied to the build or uploaded.
 - Symbolic links inside the source are skipped. The `images/` and `style/` directories and
   required stylesheet must be real paths; linked build destinations are rejected, and
   uploads never follow links. A linked favicon is not used.
@@ -211,49 +208,32 @@ generated, so no page carries a dead feed link.
 
 ## Translations
 
-Generated text is English by default: without `--lang`, no other locale is selected and no
-`lang/` file is read. English (`en`) is the only built-in locale; `--lang=en` always uses it,
-even if `lang/en.json` exists.
+Generated text is English by default. `--lang=<tag>` selects one of the built-in locales:
 
-`--lang=<tag>` selects another locale by loading `lang/<tag>.json` from the cubata source.
-The tag is matched exactly and may contain ASCII letters, digits, and hyphens. It also sets
-`<html lang="...">` and the RSS channel's `<language>`, unless `<rss-language>` overrides the
-feed. There is no fallback to another language tag, so each non-English locale needs its own
-file.
+| Tag | Language |
+| --- | --- |
+| `en` | English (default) |
+| `es` | Spanish |
+| `pt` | Portuguese |
 
-A translation file looks like:
+The translations live in `src/locale.rs`. The selected tag also sets
+`<html lang="...">` and the RSS channel's `<language>`, unless `<rss-language>`
+overrides the feed. Tags are matched exactly; an unknown tag, including a variant
+such as `es-MX`, prints a warning and builds in English.
 
-```json
-{
-  "Previous": "« Anterior",
-  "Home": "Início",
-  "Next": "Próximo »",
-  "MorePosts": "» mais publicações",
-  "Months": ["janeiro", "fevereiro", "março", "abril", "maio", "junho",
-             "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
-}
-```
+The built-in translations cover the generated page text:
 
-Every key is optional:
+| Text | English | Spanish | Portuguese |
+| --- | --- | --- | --- |
+| Previous-post link | `« Previous` | `« Anterior` | `« Anterior` |
+| Home link | `Home` | `Inicio` | `Início` |
+| Next-post link | `Next »` | `Siguiente »` | `Próximo »` |
+| Truncated archive link | `» more posts` | `» más publicaciones` | `» mais publicações` |
+| Post-date months | January … December | enero … diciembre | janeiro … dezembro |
 
-| Key | English default | Replaces |
-| --- | --- | --- |
-| `Previous` | `« Previous` | Previous-post link text |
-| `Home` | `Home` | Home link text in post navigation |
-| `Next` | `Next »` | Next-post link text |
-| `MorePosts` | `» more posts` | The truncated `<archive>` link text |
-| `Months` | January … December | Post date month names, in order |
-
-Translation values are inserted as plain text, so special characters are escaped. `Months`
-accepts at most 12 strings. Missing labels or missing/`null` month entries use the English
-values for those entries, and cubata warns while keeping the chosen tag. A missing file,
-unreadable file, malformed JSON, unknown key, wrong value type, more than 12 months, or
-invalid tag rejects the file (or tag) with a warning and builds in English, including
-`<html lang="en">`. A default build needs no `lang/` directory.
-
-The repository's sample site includes Spanish and Portuguese translations at
-`site/lang/es.json` and `site/lang/pt.json`; run `cargo run -- site --lang=es` or
-`cargo run -- site --lang=pt` to build them.
+Only generated text changes with the locale; site content and filename-derived titles
+are not translated. For example, run `cargo run -- site --lang=es` or
+`cargo run -- site --lang=pt` to build the sample site in Spanish or Portuguese.
 
 ## Command line
 
@@ -267,7 +247,7 @@ cubata <path-to-cubata> [flags]
 | `--recent[=N]` | With `--upload`, upload the N newest posts (default `2`), images referenced by selected pages, index/archive/about/feed, and `comments.js` when `--comments` is used. |
 | `--no-index`, `--no-archive`, `--no-about`, `--no-rss` | Leave those files out of the `--recent` upload set. |
 | `--comments` | Copy `comments.js` from the source root into the build and add `<script src="../comments.js"></script>` as the last element inside `<body>` on every post page. Root pages do not get the tag. |
-| `--lang=<tag>` | Select a site translation from `lang/<tag>.json`. Defaults to English. |
+| `--lang=<tag>` | Select a built-in locale: `en` (default), `es` (Spanish), or `pt` (Portuguese). |
 | `--upload-config` | Prompt for and store a Neocities API key. No build is run. |
 
 `--comments` copies `comments.js` from the source root to the build root (next to `index.html`),
@@ -333,7 +313,7 @@ post-processes the markup, then writes the output. The modules:
 | `src/html.rs` | `lol_html` stream rewrites and `scraper` queries: header/footer tags, `<archive>`, `<rss>`, `<style>`. |
 | `src/markdown.rs` | Markdown → HTML via `comrak`, plus relative-link rewriting. |
 | `src/dates.rs` | Localized page dates and English RFC 822 feed dates. |
-| `src/locale.rs` | English default generated text; loads and validates site translation files. |
+| `src/locale.rs` | Built-in generated-text translations for English, Spanish, and Portuguese. |
 | `src/paths.rs` | Filename constants, naming rules, depth-aware path rewriting. |
 | `src/rss.rs` | Feed `<item>` generation. |
 | `src/neocities.rs` | Neocities client, upload glue, and API-key config. |
