@@ -211,8 +211,9 @@ generated, so no page carries a dead feed link.
 
 ## Translations
 
-Generated text is English by default. English (`en`) and Spanish (`es`) are built in, so
-`--lang=es` works without any files. `--lang=<tag>` also loads `lang/<tag>.json` when present:
+Generated text is English by default: without `--lang`, no other locale is selected and no
+`lang/` file is read. English (`en`) and Spanish (`es`) are built in, so `--lang=es` works
+without any files. `--lang=<tag>` also loads `lang/<tag>.json` when present:
 for Spanish, the file overrides only the built-in values it supplies.
 
 The tag is matched exactly and may contain ASCII letters, digits, and hyphens. It also sets

@@ -1705,6 +1705,20 @@ mod tests {
     }
 
     #[test]
+    fn a_lang_file_is_ignored_without_the_flag() {
+        let site = minimal_site("locale-opt-in");
+        site.write("posts/03-10-2025-Post.md", "Body.\n");
+        site.write("lang/pt.json", PT_BR_LOCALE);
+
+        let _ = run(&site);
+
+        assert!(site.read_built("index.html").contains("<html lang=\"en\">"));
+        assert!(site
+            .read_built("posts/03-10-2025-Post.html")
+            .contains("3 October 2025"));
+    }
+
+    #[test]
     fn escaped_localized_text_is_treated_as_plain_text() {
         let site = minimal_site("locale-escaped");
         site.write("posts/03-10-2025-New.md", "Body.\n");
