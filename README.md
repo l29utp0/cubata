@@ -12,8 +12,9 @@ complete static site with site-wide header/footer, dated posts, a post archive, 
 - Dated posts: automatic titles, newest-first ordering, previous/next navigation, and a
   `<archive>` tag you can drop into any page.
 - An RSS 2.0 feed built from your posts.
-- Optional site-supplied translations for generated text — dates, post navigation,
-  “more posts”, and the page/feed language — selected with `--lang=<tag>`.
+- Built-in English and Spanish generated text — dates, post navigation, “more posts”, and
+  the page/feed language — selected with `--lang=<tag>`, with optional site-supplied
+  translations or overrides.
 - An optional `--comments` flag that copies your comments script into the build and adds it to
   post pages.
 - One-command publishing to Neocities, including a `--recent` mode that uploads the two newest
@@ -95,7 +96,7 @@ It **may** contain:
 | `images/` | Images, copied flat into the build. Holds the favicon; the icon link points at whichever of `favicon.png` or `favicon.ico` is present. |
 | `posts/` | Dated posts (see below). |
 | `comments.js` | Optional comments widget script; copied to the build root when `--comments` is used. |
-| `lang/<tag>.json` | Optional translations for generated text, selected with `--lang=<tag>`. |
+| `lang/<tag>.json` | Optional translations or overrides for generated text, selected with `--lang=<tag>`. |
 
 Rules:
 
@@ -210,10 +211,16 @@ generated, so no page carries a dead feed link.
 
 ## Translations
 
-Generated text is English by default. `--lang=<tag>` selects a translation from
-`lang/<tag>.json`. The tag is matched exactly and may contain ASCII letters, digits, and
-hyphens. It also sets `<html lang="...">` and the RSS channel's `<language>`, unless
-`<rss-language>` overrides the feed.
+Generated text is English by default. English (`en`) and Spanish (`es`) are built in, so
+`--lang=es` works without any files. `--lang=<tag>` also loads `lang/<tag>.json` when present:
+for Spanish, the file overrides only the built-in values it supplies.
+
+The tag is matched exactly and may contain ASCII letters, digits, and hyphens. It also sets
+`<html lang="...">` and the RSS channel's `<language>`, unless `<rss-language>` overrides the
+feed. A tag with no built-in locale starts from English; variants such as `es-MX` do not use
+the Spanish defaults.
+
+A site-supplied translation for another tag looks like:
 
 ```json
 {
@@ -228,21 +235,25 @@ hyphens. It also sets `<html lang="...">` and the RSS channel's `<language>`, un
 
 Every key is optional:
 
-| Key | English default | Replaces |
-| --- | --- | --- |
-| `Previous` | `« Previous` | Previous-post link text |
-| `Home` | `Home` | Home link text in post navigation |
-| `Next` | `Next »` | Next-post link text |
-| `MorePosts` | `» more posts` | The truncated `<archive>` link text |
-| `Months` | January … December | Post date month names, in order |
+| Key | English | Spanish | Replaces |
+| --- | --- | --- | --- |
+| `Previous` | `« Previous` | `« Anterior` | Previous-post link text |
+| `Home` | `Home` | `Inicio` | Home link text in post navigation |
+| `Next` | `Next »` | `Siguiente »` | Next-post link text |
+| `MorePosts` | `» more posts` | `» más publicaciones` | The truncated `<archive>` link text |
+| `Months` | January … December | enero … diciembre | Post date month names, in order |
 
 Translation values are inserted as plain text, so special characters are escaped. `Months`
-accepts at most 12 strings; missing or `null` entries use the English month. If labels or
-months are missing, cubata warns and uses the English value for those entries while
-keeping the chosen tag. A missing file, invalid tag, unreadable file, malformed JSON,
-unknown key, wrong value type, or more than 12 months rejects the whole file with a
-warning and builds in English (including `<html lang="en">`). `en` is built in and always
-uses English, even if `lang/en.json` exists. A default build needs no `lang/` directory.
+accepts at most 12 strings. Missing labels or missing/`null` month entries use the built-in
+values for that tag (Spanish for `es`, English otherwise), and cubata warns while keeping
+the chosen tag. A missing `lang/es.json` silently uses the built-in Spanish; a missing file
+for any other tag without a built-in locale warns and builds in English. `en` is built in
+and always uses English, even if `lang/en.json` exists.
+
+An unreadable file, malformed JSON, unknown key, wrong value type, more than 12 months, or
+invalid tag rejects the file (or tag) with a warning. A rejected Spanish file falls back to
+built-in Spanish; any other invalid file or tag builds in English, including
+`<html lang="en">`. A default build needs no `lang/` directory.
 
 ## Command line
 
@@ -256,7 +267,7 @@ cubata <path-to-cubata> [flags]
 | `--recent[=N]` | With `--upload`, upload the N newest posts (default `2`), images referenced by selected pages, index/archive/about/feed, and `comments.js` when `--comments` is used. |
 | `--no-index`, `--no-archive`, `--no-about`, `--no-rss` | Leave those files out of the `--recent` upload set. |
 | `--comments` | Copy `comments.js` from the source root into the build and add `<script src="../comments.js"></script>` as the last element inside `<body>` on every post page. Root pages do not get the tag. |
-| `--lang=<tag>` | Build generated text in the site-supplied translation from `lang/<tag>.json`. Defaults to English. |
+| `--lang=<tag>` | Select built-in English or Spanish, or a site translation from `lang/<tag>.json`. Defaults to English. |
 | `--upload-config` | Prompt for and store a Neocities API key. No build is run. |
 
 `--comments` copies `comments.js` from the source root to the build root (next to `index.html`),
@@ -322,7 +333,7 @@ post-processes the markup, then writes the output. The modules:
 | `src/html.rs` | `lol_html` stream rewrites and `scraper` queries: header/footer tags, `<archive>`, `<rss>`, `<style>`. |
 | `src/markdown.rs` | Markdown → HTML via `comrak`, plus relative-link rewriting. |
 | `src/dates.rs` | Localized page dates and English RFC 822 feed dates. |
-| `src/locale.rs` | Loads site translations for generated text; provides the English defaults. |
+| `src/locale.rs` | Built-in English and Spanish generated text; loads and validates site translation files. |
 | `src/paths.rs` | Filename constants, naming rules, depth-aware path rewriting. |
 | `src/rss.rs` | Feed `<item>` generation. |
 | `src/neocities.rs` | Neocities client, upload glue, and API-key config. |

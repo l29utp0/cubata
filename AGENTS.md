@@ -41,7 +41,7 @@ affect generated markup, also build a sample cubata directory and inspect the
 | `src/html.rs` | HTML manipulation (`lol_html` streaming + `scraper` queries) |
 | `src/markdown.rs` | Markdown → HTML via `comrak` (+ relative-link rewrite) |
 | `src/dates.rs` | Localized page dates and RFC 822 feed dates |
-| `src/locale.rs` | Site translations for generated text; English defaults |
+| `src/locale.rs` | Built-in English and Spanish generated text; loads and validates site translation files |
 | `src/paths.rs` | Filename constants, naming helpers, relative-path rewriting |
 | `src/rss.rs` | RSS `<item>` generation |
 | `src/neocities.rs` | Neocities client, upload glue, API-key config |
@@ -116,15 +116,23 @@ Page-level tags handled by `html::finalize_page`:
 
 - Generated text — page dates, post navigation, the “more posts” link,
   `<html lang>`, and the feed language — defaults to English via
-  `Locale::english()`.
+  `Locale::english()`. Spanish is built in via `Locale::spanish()` for the
+  exact tag `es`.
 - `--lang=<tag>` loads `lang/<tag>.json`. Tags are ASCII letters, digits, and
-  hyphens, matched exactly. `en` is built in and ignores `lang/en.json`.
+  hyphens, matched exactly. `en` is built in and ignores `lang/en.json`. `es`
+  uses built-in Spanish; a valid `lang/es.json` overlays the values it supplies.
+  Other tags start from English, including variants such as `es-MX`.
   `<rss-language>` still overrides the feed channel language.
 - JSON keys are PascalCase and optional: `Previous`, `Home`, `Next`,
   `MorePosts`, `Months` (at most 12 entries). Missing labels and
-  missing/`null` month entries warn and use English while keeping the tag.
-- Any unknown key, wrong shape, malformed JSON, unreadable/missing file, more
-  than 12 months, or invalid tag warns and builds English with `lang="en"`.
+  missing/`null` month entries warn and use the built-in values for that tag
+  (Spanish for `es`, English otherwise) while keeping the tag.
+- A missing `lang/es.json` silently uses built-in Spanish. Missing files for
+  other tags without a built-in locale warn and build English (`lang="en"`).
+- Unknown keys, wrong shapes, malformed JSON, unreadable files, more than 12
+  months, and invalid tags warn. A rejected Spanish file falls back to built-in
+  Spanish; all other rejected files and invalid tags build English with
+  `lang="en"`.
 - `lang/` is reserved: skip it in page traversal and never copy or upload it.
 - Translation values are plain text and are HTML-escaped when inserted.
 

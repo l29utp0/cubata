@@ -1462,6 +1462,101 @@ mod tests {
     }
 
     #[test]
+    fn spanish_is_built_in_without_a_translation_file() {
+        let site = minimal_site("locale-es-built-in");
+        site.write(
+            "index.md",
+            "Welcome.\n\n<archive count=\"1\" more=\"archive\">\n",
+        );
+        site.write("posts/02-10-2025-Older.md", "Old body.\n");
+        site.write("posts/03-10-2025-New.md", "New body.\n");
+
+        run_in(&site, "es");
+
+        let index = site.read_built("index.html");
+        assert!(index.contains("<html lang=\"es\">"));
+        assert!(index.contains(">» más publicaciones</a>"));
+
+        let post = site.read_built("posts/03-10-2025-New.html");
+        assert!(post.contains("<html lang=\"es\">"));
+        assert!(post.contains("<h4 data-cubata-generated=\"date\">3 octubre 2025</h4>"));
+        assert!(post.contains("<a class=\"prev\" href=\"./02-10-2025-Older.html\">« Anterior</a>"));
+        assert!(post.contains("<a class=\"home\" href=\"../index.html\">Inicio</a>"));
+        assert!(!post.contains("Next »"));
+
+        let older = site.read_built("posts/02-10-2025-Older.html");
+        assert!(older.contains("<a class=\"next\" href=\"./03-10-2025-New.html\">Siguiente »</a>"));
+
+        let feed = site.read_built("feed.xml");
+        assert!(feed.contains("<language>es</language>"));
+    }
+
+    #[test]
+    fn spanish_translation_file_overrides_built_in_values() {
+        let site = minimal_site("locale-es-override");
+        site.write(
+            "index.md",
+            "Welcome.\n\n<archive count=\"1\" more=\"archive\">\n",
+        );
+        site.write("posts/02-10-2025-Older.md", "Old body.\n");
+        site.write("posts/03-10-2025-New.md", "New body.\n");
+        site.write(
+            "lang/es.json",
+            r#"{"Home": "Principal", "Months": ["enero"]}"#,
+        );
+
+        run_in(&site, "es");
+
+        let post = site.read_built("posts/03-10-2025-New.html");
+        assert!(post.contains("<html lang=\"es\">"));
+        assert!(post.contains("<a class=\"home\" href=\"../index.html\">Principal</a>"));
+        assert!(post.contains("<a class=\"prev\" href=\"./02-10-2025-Older.html\">« Anterior</a>"));
+        assert!(post.contains("3 octubre 2025"));
+        assert!(!post.contains("October"));
+        assert!(site
+            .read_built("posts/02-10-2025-Older.html")
+            .contains(">Siguiente »</a>"));
+        assert!(site
+            .read_built("index.html")
+            .contains(">» más publicaciones</a>"));
+        assert!(site
+            .read_built("feed.xml")
+            .contains("<language>es</language>"));
+    }
+
+    #[test]
+    fn unusable_spanish_translation_files_keep_built_in_spanish() {
+        for (name, contents) in [
+            ("syntax", "{"),
+            (
+                "unknown-key",
+                r#"{"Home": "Principal", "Greeting": "Hola"}"#,
+            ),
+            ("wrong-shape", r#"{"Home": 7}"#),
+        ] {
+            let site = minimal_site(&format!("locale-es-invalid-{name}"));
+            site.write("posts/03-10-2025-New.md", "Body.\n");
+            site.write("lang/es.json", contents);
+
+            run_in(&site, "es");
+
+            let post = site.read_built("posts/03-10-2025-New.html");
+            assert!(post.contains("<html lang=\"es\">"), "{name}");
+            assert!(post.contains("3 octubre 2025"), "{name}");
+            assert!(
+                post.contains("<a class=\"home\" href=\"../index.html\">Inicio</a>"),
+                "{name}"
+            );
+            assert!(!post.contains("Principal"), "{name}");
+            assert!(
+                site.read_built("feed.xml")
+                    .contains("<language>es</language>"),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn explicit_rss_language_wins_over_the_locale_tag() {
         let site = minimal_site("locale-rss-language");
         site.write(

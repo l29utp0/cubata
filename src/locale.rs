@@ -40,6 +40,31 @@ impl Locale {
             months: MONTHS.map(str::to_string),
         }
     }
+
+    pub fn spanish() -> Self {
+        const MONTHS: [&str; 12] = [
+            "enero",
+            "febrero",
+            "marzo",
+            "abril",
+            "mayo",
+            "junio",
+            "julio",
+            "agosto",
+            "septiembre",
+            "octubre",
+            "noviembre",
+            "diciembre",
+        ];
+        Self {
+            tag: "es".to_string(),
+            previous: "« Anterior".to_string(),
+            home: "Inicio".to_string(),
+            next: "Siguiente »".to_string(),
+            more_posts: "» más publicaciones".to_string(),
+            months: MONTHS.map(str::to_string),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -73,8 +98,9 @@ where
     Vec::<Option<String>>::deserialize(deserializer).map(Some)
 }
 
-/// Load the site-supplied translation file for `--lang=<tag>`. Any problem with
-/// the file rejects it as a whole and leaves the build in its default English.
+/// Load the locale for `--lang=<tag>`. Spanish and English are built in;
+/// Spanish can be customized by `lang/es.json`. Any problem with a file rejects
+/// the file as a whole and falls back to the built-in locale for the tag.
 pub fn load(root: &Path, requested: Option<&str>) -> Locale {
     let Some(tag) = requested else {
         return Locale::english();
@@ -87,44 +113,63 @@ pub fn load(root: &Path, requested: Option<&str>) -> Locale {
         return Locale::english();
     }
 
+    let built_in_spanish = tag == "es";
+    let mut locale = if built_in_spanish {
+        Locale::spanish()
+    } else {
+        Locale::english()
+    };
+    let fallback = if built_in_spanish {
+        "using built-in Spanish"
+    } else {
+        "building in English"
+    };
+    let missing_fallback = if built_in_spanish {
+        "built-in Spanish"
+    } else {
+        "English"
+    };
+
     let path = root.join(LANG_FOLDER).join(format!("{tag}.json"));
     if let Err(error) = paths::check_site_path(root, &path) {
         println!(
-            "WARNING: Could not use translation file '{}': {error:#}; building in English.",
-            path.display()
+            "WARNING: Could not use translation file '{}': {error:#}; {fallback}.",
+            path.display(),
         );
-        return Locale::english();
+        return locale;
     }
     let raw = match fs::read_to_string(&path) {
         Ok(raw) => raw,
+        Err(error) if built_in_spanish && error.kind() == std::io::ErrorKind::NotFound => {
+            return locale;
+        }
         Err(error) => {
             println!(
-                "WARNING: Could not read translation file '{}': {error}; building in English.",
-                path.display()
+                "WARNING: Could not read translation file '{}': {error}; {fallback}.",
+                path.display(),
             );
-            return Locale::english();
+            return locale;
         }
     };
     let file: TranslationFile = match serde_json::from_str(&raw) {
         Ok(file) => file,
         Err(error) => {
             println!(
-                "WARNING: Could not use translation file '{}': {error}; building in English.",
-                path.display()
+                "WARNING: Could not use translation file '{}': {error}; {fallback}.",
+                path.display(),
             );
-            return Locale::english();
+            return locale;
         }
     };
     let supplied_months = file.months.as_ref().map_or(0, Vec::len);
     if supplied_months > 12 {
         println!(
-            "WARNING: Could not use translation file '{}': 'Months' must have at most 12 entries; building in English.",
-            path.display()
+            "WARNING: Could not use translation file '{}': 'Months' must have at most 12 entries; {fallback}.",
+            path.display(),
         );
-        return Locale::english();
+        return locale;
     }
 
-    let mut locale = Locale::english();
     let mut missing: Vec<String> = Vec::new();
     if let Some(value) = file.previous {
         locale.previous = value;
@@ -163,7 +208,7 @@ pub fn load(root: &Path, requested: Option<&str>) -> Locale {
 
     if !missing.is_empty() {
         println!(
-            "WARNING: '{}' is missing translations for {}; using English for those.",
+            "WARNING: '{}' is missing translations for {}; using {missing_fallback} for those.",
             path.display(),
             missing.join(", ")
         );

@@ -1,5 +1,7 @@
 # English by default, translations supplied by the site
 
+_Partially superseded by [ADR 0002](0002-built-in-spanish.md): Spanish is now built in._
+
 Generated text — post dates, post navigation, the truncated archive link, and language metadata — is English by default. A translation is a site-owned `lang/<tag>.json` file selected explicitly with `--lang=<tag>`; cubata ships no translation catalog. An explicit choice keeps existing builds deterministic and avoids guessing the site's language from its content, while site-owned files keep wording and month names with the publisher, who knows the site's voice.
 
 ## Considered Options

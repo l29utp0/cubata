@@ -104,6 +104,108 @@ fn cli_lang_en_is_built_in_and_never_consults_a_file() {
 }
 
 #[test]
+fn cli_spanish_is_built_in_without_a_translation_file() {
+    let temporary = tempfile::tempdir().unwrap();
+    let source = site(temporary.path());
+    write(
+        &source,
+        "index.md",
+        "Welcome.\n\n<archive count=\"1\" more=\"archive\">\n",
+    );
+    write(&source, "posts/02-10-2025-Older.md", "Old body.\n");
+    write(&source, "posts/03-10-2025-New.md", "New body.\n");
+
+    let result = run(&source, &["--lang=es"]);
+    let output = output_of(&result);
+    assert!(result.status.success(), "{output}");
+    assert!(!output.contains("WARNING"), "{output}");
+
+    let post = built(&source, "posts/03-10-2025-New.html");
+    assert!(post.contains("<html lang=\"es\">"));
+    assert!(post.contains("<h4 data-cubata-generated=\"date\">3 octubre 2025</h4>"));
+    assert!(post.contains(">« Anterior</a>"));
+    assert!(post.contains(">Inicio</a>"));
+    assert!(built(&source, "posts/02-10-2025-Older.html").contains(">Siguiente »</a>"));
+
+    let index = built(&source, "index.html");
+    assert!(index.contains("<html lang=\"es\">"));
+    assert!(index.contains(">» más publicaciones</a>"));
+    assert!(built(&source, "feed.xml").contains("<language>es</language>"));
+}
+
+#[test]
+fn cli_spanish_file_overrides_built_in_and_missing_entries_use_spanish() {
+    let temporary = tempfile::tempdir().unwrap();
+    let source = site(temporary.path());
+    write(
+        &source,
+        "index.md",
+        "Welcome.\n\n<archive count=\"1\" more=\"archive\">\n",
+    );
+    write(&source, "posts/02-10-2025-Older.md", "Old body.\n");
+    write(&source, "posts/03-10-2025-New.md", "New body.\n");
+    write(
+        &source,
+        "lang/es.json",
+        r#"{"Home": "Principal", "Months": ["enero"]}"#,
+    );
+
+    let result = run(&source, &["--lang=es"]);
+    let output = output_of(&result);
+    assert!(result.status.success(), "{output}");
+    assert!(output.contains("WARNING"), "{output}");
+    assert!(
+        output.contains("using built-in Spanish for those"),
+        "{output}"
+    );
+
+    let post = built(&source, "posts/03-10-2025-New.html");
+    assert!(post.contains("<html lang=\"es\">"));
+    assert!(post.contains(">Principal</a>"));
+    assert!(post.contains(">« Anterior</a>"));
+    assert!(post.contains("3 octubre 2025"));
+    assert!(!post.contains("October"));
+
+    let index = built(&source, "index.html");
+    assert!(index.contains(">» más publicaciones</a>"));
+    assert!(built(&source, "feed.xml").contains("<language>es</language>"));
+}
+
+#[test]
+fn cli_invalid_spanish_translation_file_falls_back_to_built_in_spanish() {
+    for (name, contents) in [
+        ("syntax", "{"),
+        (
+            "unknown-key",
+            r#"{"Home": "Principal", "Greeting": "Hola"}"#,
+        ),
+        ("wrong-shape", r#"{"Home": 7}"#),
+    ] {
+        let temporary = tempfile::tempdir().unwrap();
+        let source = site(temporary.path());
+        write(&source, "posts/03-10-2025-New.md", "Body.\n");
+        write(&source, "lang/es.json", contents);
+
+        let result = run(&source, &["--lang=es"]);
+        let output = output_of(&result);
+        assert!(result.status.success(), "{name}: {output}");
+        assert!(output.contains("WARNING"), "{name}: {output}");
+        assert!(output.contains("built-in Spanish"), "{name}: {output}");
+        assert!(!output.contains("building in English"), "{name}: {output}");
+
+        let post = built(&source, "posts/03-10-2025-New.html");
+        assert!(post.contains("<html lang=\"es\">"), "{name}");
+        assert!(post.contains("3 octubre 2025"), "{name}");
+        assert!(post.contains(">Inicio</a>"), "{name}");
+        assert!(!post.contains("Principal"), "{name}");
+        assert!(
+            built(&source, "feed.xml").contains("<language>es</language>"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn cli_invalid_translation_file_warns_and_falls_back_to_english() {
     for (name, contents, lang) in [
         (
