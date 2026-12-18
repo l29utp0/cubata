@@ -12,6 +12,8 @@ complete static site with site-wide header/footer, dated posts, a post archive, 
 - Dated posts: automatic titles, newest-first ordering, previous/next navigation, and a
   `<archive>` tag you can drop into any page.
 - An RSS 2.0 feed built from your posts.
+- Optional site-supplied translations for generated text — dates, post navigation,
+  “more posts”, and the page/feed language — selected with `--lang=<tag>`.
 - An optional `--comments` flag that copies your comments script into the build and adds it to
   post pages.
 - One-command publishing to Neocities, including a `--recent` mode that uploads the two newest
@@ -93,6 +95,7 @@ It **may** contain:
 | `images/` | Images, copied flat into the build. Holds the favicon; the icon link points at whichever of `favicon.png` or `favicon.ico` is present. |
 | `posts/` | Dated posts (see below). |
 | `comments.js` | Optional comments widget script; copied to the build root when `--comments` is used. |
+| `lang/<tag>.json` | Optional translations for generated text, selected with `--lang=<tag>`. |
 
 Rules:
 
@@ -102,6 +105,8 @@ Rules:
 - `comments.js` at the source root is not a page. With `--comments`, it is copied to the build
   root; without the flag it is ignored. With the flag, a missing file warns but does not stop
   the build.
+- The `lang/` directory is reserved for translations. It is never treated as a page directory
+  and is not copied to the build or uploaded.
 - Symbolic links inside the source are skipped. The `images/` and `style/` directories and
   required stylesheet must be real paths; linked build destinations are rejected, and
   uploads never follow links. A linked favicon is not used.
@@ -151,20 +156,21 @@ flattened, so `posts/2025/03-10-2025-x.md` builds to `posts/03-10-2025-x.html`.
 - A post filename containing `_None` (for example `posts/03-10-2025-notes_None.md`) is rendered
   without the automatic `<h1>` and date line, for content that brings its own heading.
 
-Posts normally show the title, the date (`3 outubro 2025`), and a previous/next nav:
+Posts normally show the title, the date (`3 October 2025`), and a previous/next nav:
 
 ```html
 <nav id="nextprev">
-<a class="prev" href="./31-12-2024-first.html">« Anterior</a>
-<a href="../index.html">Início</a>
-<a class="next" href="./02-01-2025-second.html">Próximo »</a>
+<a class="prev" href="./31-12-2024-first.html">« Previous</a>
+<a href="../index.html">Home</a>
+<a class="next" href="./02-01-2025-second.html">Next »</a>
 </nav>
 ```
 
-Posts are sorted newest first; `« Anterior` goes to the older post and `Próximo »` to the newer one.
+Posts are sorted newest first; `« Previous` goes to the older post and `Next »` to the newer one.
 The side links carry `prev` and `next` classes so a stylesheet can float them to the edges while
-Início stays centered; the bundled sample stylesheet (`site/style/style.css`) does this with
+Home stays centered; the bundled sample stylesheet (`site/style/style.css`) does this with
 `#nextprev .prev { float: left; }` and `#nextprev .next { float: right; }`.
+See [Translations](#translations) to change these labels.
 A post without a valid `dd-MM-yyyy` date and `-`/`_` separator, or whose name is empty, is skipped
 with a warning.
 
@@ -177,7 +183,7 @@ These custom tags are read out of `header.*` and removed from the emitted markup
 | `<rss-title>` | Feed channel title. |
 | `<rss-description>` | Feed channel description. |
 | `<rss-link>` | Site base URL. Item links are built as `<rss-link>/posts/<file>`; a trailing `/` on the base is optional. |
-| `<rss-language>` | Channel language, default `en`. |
+| `<rss-language>` | Channel language. Defaults to the selected `--lang` tag, or `en`. |
 | `<rss-ttl>` | Channel TTL in minutes, default `1440`. |
 
 A feed is generated only when `<rss-title>`, `<rss-description>` and `<rss-link>` are **all**
@@ -202,6 +208,42 @@ appears in the header/footer or in page content. Inline CSS may precede the styl
 `<rss><a href="./feed.xml">RSS</a></rss>`): it is stripped from every page when no feed was
 generated, so no page carries a dead feed link.
 
+## Translations
+
+Generated text is English by default. `--lang=<tag>` selects a translation from
+`lang/<tag>.json`. The tag is matched exactly and may contain ASCII letters, digits, and
+hyphens. It also sets `<html lang="...">` and the RSS channel's `<language>`, unless
+`<rss-language>` overrides the feed.
+
+```json
+{
+  "Previous": "« Anterior",
+  "Home": "Início",
+  "Next": "Próximo »",
+  "MorePosts": "» mais publicações",
+  "Months": ["janeiro", "fevereiro", "março", "abril", "maio", "junho",
+             "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+}
+```
+
+Every key is optional:
+
+| Key | English default | Replaces |
+| --- | --- | --- |
+| `Previous` | `« Previous` | Previous-post link text |
+| `Home` | `Home` | Home link text in post navigation |
+| `Next` | `Next »` | Next-post link text |
+| `MorePosts` | `» more posts` | The truncated `<archive>` link text |
+| `Months` | January … December | Post date month names, in order |
+
+Translation values are inserted as plain text, so special characters are escaped. `Months`
+accepts at most 12 strings; missing or `null` entries use the English month. If labels or
+months are missing, cubata warns and uses the English value for those entries while
+keeping the chosen tag. A missing file, invalid tag, unreadable file, malformed JSON,
+unknown key, wrong value type, or more than 12 months rejects the whole file with a
+warning and builds in English (including `<html lang="en">`). `en` is built in and always
+uses English, even if `lang/en.json` exists. A default build needs no `lang/` directory.
+
 ## Command line
 
 ```text
@@ -214,6 +256,7 @@ cubata <path-to-cubata> [flags]
 | `--recent[=N]` | With `--upload`, upload the N newest posts (default `2`), images referenced by selected pages, index/archive/about/feed, and `comments.js` when `--comments` is used. |
 | `--no-index`, `--no-archive`, `--no-about`, `--no-rss` | Leave those files out of the `--recent` upload set. |
 | `--comments` | Copy `comments.js` from the source root into the build and add `<script src="../comments.js"></script>` as the last element inside `<body>` on every post page. Root pages do not get the tag. |
+| `--lang=<tag>` | Build generated text in the site-supplied translation from `lang/<tag>.json`. Defaults to English. |
 | `--upload-config` | Prompt for and store a Neocities API key. No build is run. |
 
 `--comments` copies `comments.js` from the source root to the build root (next to `index.html`),
@@ -225,7 +268,7 @@ See [COMMENTS_SETUP.md](COMMENTS_SETUP.md) for the full setup guide.
 `--recent` affects **uploads only** — a build always produces every page, and `--recent` without
 `--upload` has no effect. An invalid `--recent=N` prints a warning and falls back to `2`.
 `--recent=N` uploads exactly N post pages. If more than N posts are new since the previous
-upload (or on a first upload), the oldest uploaded post's "Anterior" link may point at an older
+upload (or on a first upload), the oldest uploaded post's "Previous" link may point at an older
 post that is not part of that upload set.
 `--recent` includes `comments.js` only when `--comments` is used.
 Unknown options, extra source paths, and failed uploads exit with a nonzero status. Use `--`
@@ -278,7 +321,8 @@ post-processes the markup, then writes the output. The modules:
 | `src/build.rs` | Orchestration: walk the cubata, assemble pages, write output, compute the `--recent` set. |
 | `src/html.rs` | `lol_html` stream rewrites and `scraper` queries: header/footer tags, `<archive>`, `<rss>`, `<style>`. |
 | `src/markdown.rs` | Markdown → HTML via `comrak`, plus relative-link rewriting. |
-| `src/dates.rs` | pt-PT page dates and English RFC 822 feed dates. |
+| `src/dates.rs` | Localized page dates and English RFC 822 feed dates. |
+| `src/locale.rs` | Loads site translations for generated text; provides the English defaults. |
 | `src/paths.rs` | Filename constants, naming rules, depth-aware path rewriting. |
 | `src/rss.rs` | Feed `<item>` generation. |
 | `src/neocities.rs` | Neocities client, upload glue, and API-key config. |

@@ -41,6 +41,7 @@ pub const INDEX_FILENAME: &str = "index";
 pub const POSTS_FOLDER: &str = "posts";
 pub const IMAGES_FOLDER: &str = "images";
 pub const STYLE_FOLDER: &str = "style";
+pub const LANG_FOLDER: &str = "lang";
 pub const STYLE_FILENAME: &str = "style.css";
 pub const FAVICON_ICO: &str = "favicon.ico";
 pub const FAVICON_PNG: &str = "favicon.png";

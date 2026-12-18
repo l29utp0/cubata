@@ -8,6 +8,7 @@ use scraper::{ElementRef, Html, Selector};
 
 use crate::build::Post;
 use crate::dates;
+use crate::locale::Locale;
 use crate::paths::{replace_relative_paths, RSS_FEED_FILE};
 use crate::rss::escape_xml;
 
@@ -141,6 +142,7 @@ pub fn finalize_page(
     rss_missing: bool,
     show_years: bool,
     custom_style: Option<&str>,
+    locale: &Locale,
 ) -> String {
     let prefix = if is_root { "./" } else { "../" };
     let stylesheet_href = custom_style.map(|name| {
@@ -201,7 +203,14 @@ pub fn finalize_page(
             element!("archive", move |el| {
                 let count_attr = el.get_attribute("count").unwrap_or_default();
                 let more = el.get_attribute("more");
-                let built = archive_html(posts, &count_attr, more.as_deref(), show_years, is_root);
+                let built = archive_html(
+                    posts,
+                    &count_attr,
+                    more.as_deref(),
+                    show_years,
+                    is_root,
+                    locale,
+                );
                 el.replace(&built, ContentType::Html);
                 Ok(())
             }),
@@ -234,7 +243,9 @@ fn archive_html(
     more: Option<&str>,
     show_years: bool,
     is_root: bool,
+    locale: &Locale,
 ) -> String {
+    let more_label = escape_xml(&locale.more_posts);
     let mut count = count_attr.parse::<usize>().unwrap_or(0);
     if count == 0 {
         count = posts.len();
@@ -274,7 +285,7 @@ fn archive_html(
             if let Some(more) = more {
                 if !more_link_added && emitted >= count && emitted < posts.len() {
                     out.push_str(&format!(
-                        "<li class=\"moreposts\"><a href=\"{}.html\">» mais publicações</a></li>\n",
+                        "<li class=\"moreposts\"><a href=\"{}.html\">{more_label}</a></li>\n",
                         escape_xml(more)
                     ));
                     more_link_added = true;
@@ -297,7 +308,7 @@ fn archive_html(
         if let Some(more) = more {
             if emitted < posts.len() {
                 out.push_str(&format!(
-                    "<li class=\"moreposts\"><a href=\"{}.html\">» mais publicações</a></li>\n",
+                    "<li class=\"moreposts\"><a href=\"{}.html\">{more_label}</a></li>\n",
                     escape_xml(more)
                 ));
             }
@@ -402,7 +413,7 @@ fn dedent_outside_pre(html: &str) -> String {
 // ------------------------------------------------------------------ rss head
 
 /// ExtractRssData's channel header, produced from the header/footer scan.
-pub fn rss_head(scan: &ChromeScan) -> Option<String> {
+pub fn rss_head(scan: &ChromeScan, default_language: &str) -> Option<String> {
     let title = scan.rss_title.as_deref()?;
     let description = scan.rss_description.as_deref()?;
     let link = scan.rss_link.as_deref()?;
@@ -423,7 +434,7 @@ pub fn rss_head(scan: &ChromeScan) -> Option<String> {
     ));
     out.push_str(&format!(
         "\t<language>{}</language>\n",
-        escape_xml(scan.rss_language.as_deref().unwrap_or("en"))
+        escape_xml(scan.rss_language.as_deref().unwrap_or(default_language))
     ));
     out.push_str(&format!(
         "\t<lastBuildDate>{}</lastBuildDate>\n",
@@ -561,11 +572,18 @@ mod tests {
             post("02-10-2025.html", "Older", 2025, 10, 2),
         ];
 
-        let out = archive_html(&posts, "1", Some("archive"), false, true);
+        let out = archive_html(
+            &posts,
+            "1",
+            Some("archive"),
+            false,
+            true,
+            &Locale::english(),
+        );
         assert!(out.contains("» Newest"));
         assert!(!out.contains("» Older"));
         assert!(out.contains("href=\"archive.html\""));
-        assert!(out.contains("» mais publicações"));
+        assert!(out.contains("» more posts"));
     }
 
     #[test]
@@ -575,7 +593,7 @@ mod tests {
             post("02-01-2024.html", "B", 2024, 1, 2),
         ];
 
-        let out = archive_html(&posts, "", None, true, true);
+        let out = archive_html(&posts, "", None, true, true, &Locale::english());
         assert!(out.contains("<h3>2025</h3>"));
         assert!(out.contains("<h3>2024</h3>"));
     }
@@ -584,27 +602,35 @@ mod tests {
     fn archive_links_are_relative_to_nested_pages() {
         let posts = vec![post("03-10-2025.html", "A", 2025, 10, 3)];
 
-        let out = archive_html(&posts, "", None, false, false);
+        let out = archive_html(&posts, "", None, false, false, &Locale::english());
         assert!(out.contains("href=\"../posts/03-10-2025.html\""));
     }
 
     #[test]
     fn rss_head_needs_title_description_and_link() {
-        assert!(rss_head(&scan(Some("T"), None, Some("https://example.com/"))).is_none());
-        assert!(rss_head(&scan(None, Some("D"), Some("https://example.com/"))).is_none());
-        assert!(rss_head(&scan(Some("T"), Some("D"), None)).is_none());
+        assert!(rss_head(&scan(Some("T"), None, Some("https://example.com/")), "en").is_none());
+        assert!(rss_head(&scan(None, Some("D"), Some("https://example.com/")), "en").is_none());
+        assert!(rss_head(&scan(Some("T"), Some("D"), None), "en").is_none());
     }
 
     #[test]
     fn rss_head_uses_defaults_for_language_and_ttl() {
-        let head = rss_head(&scan(Some("T"), Some("D"), Some("https://example.com/"))).unwrap();
+        let head = rss_head(
+            &scan(Some("T"), Some("D"), Some("https://example.com/")),
+            "en",
+        )
+        .unwrap();
         assert!(head.contains("<title>T</title>"));
         assert!(head.contains("<language>en</language>"));
         assert!(head.contains("<ttl>1440</ttl>"));
         assert!(head.contains("<lastBuildDate>"));
         assert!(head.contains("href=\"https://example.com/feed.xml\""));
 
-        let no_slash = rss_head(&scan(Some("T"), Some("D"), Some("https://example.com"))).unwrap();
+        let no_slash = rss_head(
+            &scan(Some("T"), Some("D"), Some("https://example.com")),
+            "en",
+        )
+        .unwrap();
         assert!(no_slash.contains("href=\"https://example.com/feed.xml\""));
     }
 
@@ -624,10 +650,10 @@ mod tests {
         let page = "<html><body><article id=\"content\">\
                     <rss><a href=\"./feed.xml\">RSS</a></rss></article></body></html>";
 
-        let with_feed = finalize_page(page, &[], true, false, false, None);
+        let with_feed = finalize_page(page, &[], true, false, false, None, &Locale::english());
         assert!(with_feed.contains("<rss>"));
 
-        let no_feed = finalize_page(page, &[], true, true, false, None);
+        let no_feed = finalize_page(page, &[], true, true, false, None, &Locale::english());
         assert!(!no_feed.contains("<rss>"));
     }
 
@@ -640,7 +666,15 @@ mod tests {
                     <style>p { color: red; }</style><p>Body</p>\
                     </article></body></html>";
 
-        let out = finalize_page(page, &[], true, false, false, Some("dark"));
+        let out = finalize_page(
+            page,
+            &[],
+            true,
+            false,
+            false,
+            Some("dark"),
+            &Locale::english(),
+        );
         assert!(out.contains("href=\"./style/dark.css\""));
         assert!(out.contains("p { color: red; }"));
         assert!(out.contains("href=\"./images/favicon.png\""));
@@ -651,11 +685,27 @@ mod tests {
         let page = "<html><head><link href=\"../style/style.css\" rel=\"stylesheet\"></head>\
                     <body></body></html>";
 
-        let out = finalize_page(page, &[], false, false, false, Some("dark.css"));
+        let out = finalize_page(
+            page,
+            &[],
+            false,
+            false,
+            false,
+            Some("dark.css"),
+            &Locale::english(),
+        );
         assert!(out.contains("href=\"../style/dark.css\""));
         assert!(!out.contains("dark.css.css"));
 
-        let padded = finalize_page(page, &[], false, false, false, Some(" dark "));
+        let padded = finalize_page(
+            page,
+            &[],
+            false,
+            false,
+            false,
+            Some(" dark "),
+            &Locale::english(),
+        );
         assert!(padded.contains("href=\"../style/dark.css\""));
     }
 
@@ -664,7 +714,7 @@ mod tests {
         let page = "<html><head><link href=\"./style/style.css\" rel=\"stylesheet\"></head>\
                     <body></body></html>";
 
-        let out = finalize_page(page, &[], true, false, false, None);
+        let out = finalize_page(page, &[], true, false, false, None, &Locale::english());
         assert!(out.contains("href=\"./style/style.css\""));
     }
 }

@@ -10,11 +10,12 @@ use scraper::{Html, Selector};
 use time::Date;
 
 use crate::html;
+use crate::locale::{self, Locale};
 use crate::markdown;
 use crate::paths::{
     self, extract_post_filename, extract_title, replace_relative_paths, COMMENTS_FILENAME,
     FAVICON_ICO, FAVICON_PNG, FOOTER_FILENAME, HEADER_FILENAME, IMAGES_FOLDER, INDEX_FILENAME,
-    POSTS_FOLDER, RSS_FEED_FILE, STYLE_FILENAME, STYLE_FOLDER,
+    LANG_FOLDER, POSTS_FOLDER, RSS_FEED_FILE, STYLE_FILENAME, STYLE_FOLDER,
 };
 use crate::rss;
 
@@ -26,6 +27,7 @@ pub struct Options {
     pub include_about: bool,
     pub include_rss: bool,
     pub include_comments: bool,
+    pub lang: Option<String>,
 }
 
 pub struct BuildOutput {
@@ -64,10 +66,12 @@ struct Zone<'a> {
     pages: Vec<(String, String)>,
     rss: String,
     rss_website_link: String,
+    locale: Locale,
 }
 
 pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
     paths::check_site_path(&opts.source, &opts.source)?;
+    let locale = locale::load(&opts.source, opts.lang.as_deref());
     let mut zone = Zone {
         opts,
         header: String::new(),
@@ -81,6 +85,7 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
         pages: Vec::new(),
         rss: String::new(),
         rss_website_link: String::new(),
+        locale,
     };
 
     let mut queue: VecDeque<PathBuf> = VecDeque::new();
@@ -105,7 +110,10 @@ pub fn process_zone(opts: &Options) -> Result<BuildOutput> {
             zone.load_site_chrome(&files)?;
         }
 
-        if dir == opts.source.join(IMAGES_FOLDER) || dir == opts.source.join(STYLE_FOLDER) {
+        if dir == opts.source.join(IMAGES_FOLDER)
+            || dir == opts.source.join(STYLE_FOLDER)
+            || dir == opts.source.join(LANG_FOLDER)
+        {
             continue;
         }
 
@@ -200,7 +208,7 @@ impl<'a> Zone<'a> {
 
             let chrome = html::process_chrome(&content);
 
-            if let Some(head) = html::rss_head(&chrome.scan) {
+            if let Some(head) = html::rss_head(&chrome.scan, &self.locale.tag) {
                 self.rss = head;
                 self.rss_website_link = chrome.scan.rss_link.clone().unwrap_or_default();
             } else if chrome.scan.rss_title.is_some()
@@ -407,7 +415,10 @@ impl<'a> Zone<'a> {
         let prefix = if is_root { "./" } else { "../" };
 
         let mut page = String::new();
-        page.push_str("<!DOCTYPE html>\n<html>\n<head>\n");
+        page.push_str(&format!(
+            "<!DOCTYPE html>\n<html lang=\"{}\">\n<head>\n",
+            rss::escape_xml(&self.locale.tag)
+        ));
         page.push_str("<title>");
         page.push_str(&rss::escape_xml(title));
         page.push_str("</title>\n");
@@ -439,9 +450,10 @@ impl<'a> Zone<'a> {
                 rss::escape_xml(title)
             ));
             if let Some(date) = date {
+                let date = crate::dates::display(date, &self.locale.months);
                 page.push_str(&format!(
                     "<h4 data-cubata-generated=\"date\">{}</h4>\n",
-                    crate::dates::display(date)
+                    rss::escape_xml(&date)
                 ));
             }
         }
@@ -470,6 +482,7 @@ impl<'a> Zone<'a> {
             self.rss.is_empty(),
             show_years,
             self.custom_stylesheet.as_deref(),
+            &self.locale,
         )
     }
 
@@ -479,17 +492,22 @@ impl<'a> Zone<'a> {
 
         if index + 1 < self.posts.len() {
             nav.push_str(&format!(
-                "<a class=\"prev\" href=\"./{}\">« Anterior</a>\n",
-                paths::url_path_segment(&self.posts[index + 1].archive)
+                "<a class=\"prev\" href=\"./{}\">{}</a>\n",
+                paths::url_path_segment(&self.posts[index + 1].archive),
+                rss::escape_xml(&self.locale.previous)
             ));
         }
 
-        nav.push_str("<a class=\"home\" href=\"../index.html\">Início</a>\n");
+        nav.push_str(&format!(
+            "<a class=\"home\" href=\"../index.html\">{}</a>\n",
+            rss::escape_xml(&self.locale.home)
+        ));
 
         if index > 0 {
             nav.push_str(&format!(
-                "<a class=\"next\" href=\"./{}\">Próximo »</a>\n",
-                paths::url_path_segment(&self.posts[index - 1].archive)
+                "<a class=\"next\" href=\"./{}\">{}</a>\n",
+                paths::url_path_segment(&self.posts[index - 1].archive),
+                rss::escape_xml(&self.locale.next)
             ));
         }
 
@@ -900,11 +918,18 @@ mod tests {
             include_about: true,
             include_rss: true,
             include_comments: false,
+            lang: None,
         }
     }
 
     fn run(site: &TempSite) -> BuildOutput {
         process_zone(&options(site.source())).unwrap()
+    }
+
+    fn run_in(site: &TempSite, lang: &str) -> BuildOutput {
+        let mut opts = options(site.source());
+        opts.lang = Some(lang.to_string());
+        process_zone(&opts).unwrap()
     }
 
     fn minimal_site(tag: &str) -> TempSite {
@@ -935,11 +960,15 @@ mod tests {
         assert!(site.build_dir().join("feed.xml").is_file());
 
         let index = site.read_built("index.html");
+        assert!(index.contains("<html lang=\"en\">"));
         assert!(index.contains("<title>Index</title>"));
         assert!(index.contains("<p>Welcome.</p>"));
         assert!(index.contains("href=\"./index.html\""));
         assert!(!index.contains("rss-title"));
         assert_eq!(index.matches("<p>").count(), 1);
+        assert!(site
+            .read_built("feed.xml")
+            .contains("<language>en</language>"));
     }
 
     #[test]
@@ -1071,16 +1100,17 @@ mod tests {
         let post = site.read_built("posts/03-10-2025-Hello-World.html");
         assert!(post.contains("<title>Hello World</title>"));
         assert!(post.contains("<h1 data-cubata-generated=\"title\">Hello World</h1>"));
-        assert!(post.contains("<h4 data-cubata-generated=\"date\">3 outubro 2025</h4>"));
-        assert!(post.contains("<a class=\"prev\" href=\"./02-10-2025-Older.html\">« Anterior</a>"));
-        assert!(post.contains("<a class=\"home\" href=\"../index.html\">Início</a>"));
+        assert!(post.contains("<h4 data-cubata-generated=\"date\">3 October 2025</h4>"));
+        assert!(post.contains("<a class=\"prev\" href=\"./02-10-2025-Older.html\">« Previous</a>"));
+        assert!(post.contains("<a class=\"home\" href=\"../index.html\">Home</a>"));
         assert!(!post.contains(" | "));
-        assert!(!post.contains("Próximo »"));
+        assert!(!post.contains("Next »"));
 
         let older = site.read_built("posts/02-10-2025-Older.html");
-        assert!(older
-            .contains("<a class=\"next\" href=\"./03-10-2025-Hello-World.html\">Próximo »</a>"));
-        assert!(!older.contains("« Anterior"));
+        assert!(
+            older.contains("<a class=\"next\" href=\"./03-10-2025-Hello-World.html\">Next »</a>")
+        );
+        assert!(!older.contains("« Previous"));
 
         let feed = site.read_built("feed.xml");
         assert!(feed.contains("<title>Hello World</title>"));
@@ -1388,5 +1418,212 @@ mod tests {
         let post = site.read_built("posts/03-10-2025-Styled.html");
         assert!(post.contains("href=\"../style/dark.css\""));
         assert!(post.contains("p { color: red; }"));
+    }
+
+    const PT_BR_LOCALE: &str = r#"{
+  "Previous": "« Anterior",
+  "Home": "Início",
+  "Next": "Próximo »",
+  "MorePosts": "» mais publicações",
+  "Months": ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+}"#;
+
+    #[test]
+    fn uses_the_site_supplied_locale_for_generated_text() {
+        let site = minimal_site("locale");
+        site.write(
+            "index.md",
+            "Welcome.\n\n<archive count=\"1\" more=\"archive\">\n",
+        );
+        site.write("posts/02-10-2025-Older.md", "Old body.\n");
+        site.write("posts/03-10-2025-New.md", "New body.\n");
+        site.write("lang/pt-BR.json", PT_BR_LOCALE);
+
+        run_in(&site, "pt-BR");
+
+        let index = site.read_built("index.html");
+        assert!(index.contains("<html lang=\"pt-BR\">"));
+        assert!(index.contains(">» mais publicações</a>"));
+        assert!(!index.contains("» more posts"));
+
+        let post = site.read_built("posts/03-10-2025-New.html");
+        assert!(post.contains("<html lang=\"pt-BR\">"));
+        assert!(post.contains("<h4 data-cubata-generated=\"date\">3 outubro 2025</h4>"));
+        assert!(post.contains("<a class=\"prev\" href=\"./02-10-2025-Older.html\">« Anterior</a>"));
+        assert!(post.contains("<a class=\"home\" href=\"../index.html\">Início</a>"));
+        assert!(!post.contains("Next »"));
+
+        let older = site.read_built("posts/02-10-2025-Older.html");
+        assert!(older.contains("<a class=\"next\" href=\"./03-10-2025-New.html\">Próximo »</a>"));
+
+        let feed = site.read_built("feed.xml");
+        assert!(feed.contains("<language>pt-BR</language>"));
+        assert!(feed.contains("<pubDate>Fri, 03 Oct 2025 00:00:00 +0000</pubDate>"));
+    }
+
+    #[test]
+    fn explicit_rss_language_wins_over_the_locale_tag() {
+        let site = minimal_site("locale-rss-language");
+        site.write(
+            "footer.md",
+            "<rss-title>Test Site</rss-title>\n\
+             <rss-description>Notes</rss-description>\n\
+             <rss-link>https://example.com/</rss-link>\n\
+             <rss-language>es</rss-language>\n",
+        );
+        site.write("lang/pt.json", PT_BR_LOCALE);
+
+        run_in(&site, "pt");
+
+        assert!(site.read_built("index.html").contains("<html lang=\"pt\">"));
+        assert!(site
+            .read_built("feed.xml")
+            .contains("<language>es</language>"));
+    }
+
+    #[test]
+    fn missing_locale_entries_fall_back_to_english() {
+        let site = minimal_site("locale-partial");
+        site.write(
+            "index.md",
+            "Welcome.\n\n<archive count=\"1\" more=\"archive\">\n",
+        );
+        site.write("posts/02-10-2025-Older.md", "Old body.\n");
+        site.write("posts/03-10-2025-New.md", "New body.\n");
+        site.write("lang/xx.json", r#"{"Home": "Start", "Months": ["Jänner"]}"#);
+
+        run_in(&site, "xx");
+
+        let post = site.read_built("posts/03-10-2025-New.html");
+        assert!(post.contains("<html lang=\"xx\">"));
+        assert!(post.contains("<a class=\"home\" href=\"../index.html\">Start</a>"));
+        assert!(post.contains(">« Previous</a>"));
+        assert!(post.contains("3 October 2025"));
+        assert!(site
+            .read_built("posts/02-10-2025-Older.html")
+            .contains(">Next »</a>"));
+
+        let index = site.read_built("index.html");
+        assert!(index.contains("<html lang=\"xx\">"));
+        assert!(index.contains(">» more posts</a>"));
+        assert!(site
+            .read_built("feed.xml")
+            .contains("<language>xx</language>"));
+    }
+
+    #[test]
+    fn unusable_translation_files_are_rejected_as_a_whole() {
+        for (name, contents) in [
+            ("syntax", "{"),
+            ("unknown-key", r#"{"Home": "Start", "Greeting": "Hallo"}"#),
+            ("wrong-shape", r#"{"Home": 7}"#),
+            ("null-label", r#"{"Home": null}"#),
+            ("null-months", r#"{"Months": null}"#),
+            (
+                "too-many-months",
+                r#"{"Months": ["1","2","3","4","5","6","7","8","9","10","11","12","13"]}"#,
+            ),
+        ] {
+            let site = minimal_site(&format!("locale-invalid-{name}"));
+            site.write("posts/03-10-2025-New.md", "Body.\n");
+            site.write("lang/xx.json", contents);
+
+            run_in(&site, "xx");
+
+            let post = site.read_built("posts/03-10-2025-New.html");
+            assert!(post.contains("<html lang=\"en\">"), "{name}");
+            assert!(post.contains("3 October 2025"), "{name}");
+            assert!(
+                post.contains("<a class=\"home\" href=\"../index.html\">Home</a>"),
+                "{name}"
+            );
+            assert!(!post.contains("Start"), "{name}");
+            assert!(
+                site.read_built("feed.xml")
+                    .contains("<language>en</language>"),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn missing_or_invalid_locale_choices_build_english() {
+        for (name, lang) in [
+            ("missing-file", "pt"),
+            ("invalid-tag", "../pt"),
+            ("empty-tag", ""),
+        ] {
+            let site = minimal_site(&format!("locale-choice-{name}"));
+            site.write("posts/03-10-2025-New.md", "Body.\n");
+
+            run_in(&site, lang);
+
+            let post = site.read_built("posts/03-10-2025-New.html");
+            assert!(post.contains("<html lang=\"en\">"), "{name}");
+            assert!(post.contains("3 October 2025"), "{name}");
+            assert!(post.contains(">Home</a>"), "{name}");
+            assert!(
+                site.read_built("feed.xml")
+                    .contains("<language>en</language>"),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn english_is_built_in_and_ignores_a_lang_en_file() {
+        let site = minimal_site("locale-en");
+        site.write("posts/03-10-2025-New.md", "Body.\n");
+        site.write("lang/en.json", "not json");
+
+        run_in(&site, "en");
+
+        let post = site.read_built("posts/03-10-2025-New.html");
+        assert!(post.contains("<html lang=\"en\">"));
+        assert!(post.contains("3 October 2025"));
+        assert!(post.contains(">Home</a>"));
+    }
+
+    #[test]
+    fn the_lang_folder_is_reserved_and_never_built_or_uploaded() {
+        let site = minimal_site("locale-folder");
+        site.write("index.md", "Welcome.\n\n<archive>\n");
+        site.write("lang/03-10-2025-Post.md", "Body.\n");
+        site.write("lang/notes.md", "Not a page.\n");
+        site.write("lang/nested/03-10-2025-Nested.md", "Body.\n");
+        site.write("lang/pt.json", PT_BR_LOCALE);
+
+        let out = run(&site);
+
+        assert!(site.build_dir().join("index.html").is_file());
+        assert!(!site.build_dir().join("lang").exists());
+        assert!(!site.build_dir().join("posts/03-10-2025-Post.html").exists());
+        assert!(!site
+            .build_dir()
+            .join("posts/03-10-2025-Nested.html")
+            .exists());
+        assert!(!site.read_built("index.html").contains("» Post"));
+        assert!(!out
+            .recent_uploads
+            .iter()
+            .any(|path| path.starts_with("lang/")));
+    }
+
+    #[test]
+    fn escaped_localized_text_is_treated_as_plain_text() {
+        let site = minimal_site("locale-escaped");
+        site.write("posts/03-10-2025-New.md", "Body.\n");
+        site.write(
+            "lang/xx.json",
+            r#"{"Home": "R&D <home>", "Months": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October & <b>", "November", "December"]}"#,
+        );
+
+        run_in(&site, "xx");
+
+        let post = site.read_built("posts/03-10-2025-New.html");
+        assert!(post.contains("<a class=\"home\" href=\"../index.html\">R&amp;D &lt;home&gt;</a>"));
+        assert!(
+            post.contains("<h4 data-cubata-generated=\"date\">3 October &amp; &lt;b&gt; 2025</h4>")
+        );
     }
 }

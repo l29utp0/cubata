@@ -1,6 +1,7 @@
 mod build;
 mod dates;
 mod html;
+mod locale;
 mod markdown;
 mod neocities;
 mod paths;
@@ -37,6 +38,7 @@ fn run() -> Result<()> {
                     | "--no-about"
                     | "--no-rss"
             ) && !arg.starts_with("--recent=")
+                && !arg.starts_with("--lang=")
             {
                 bail!("Unknown option '{arg}'.");
             }
@@ -71,6 +73,11 @@ fn run() -> Result<()> {
         }
     }
 
+    let lang = flags
+        .iter()
+        .find_map(|arg| arg.strip_prefix("--lang="))
+        .map(str::to_string);
+
     let Some(source_arg) = source_arg else {
         println!("Oops! Please provide a path to your cubata source.");
         println!("       cubata --upload-config");
@@ -94,6 +101,7 @@ fn run() -> Result<()> {
         include_about: !has("--no-about"),
         include_rss: !has("--no-rss"),
         include_comments: has("--comments"),
+        lang,
     };
 
     let runtime = tokio::runtime::Runtime::new()?;

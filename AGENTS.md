@@ -40,7 +40,8 @@ affect generated markup, also build a sample cubata directory and inspect the
 | `src/build.rs` | Orchestration: walk the cubata, assemble pages, write output |
 | `src/html.rs` | HTML manipulation (`lol_html` streaming + `scraper` queries) |
 | `src/markdown.rs` | Markdown → HTML via `comrak` (+ relative-link rewrite) |
-| `src/dates.rs` | pt-PT page dates and RFC 822 feed dates |
+| `src/dates.rs` | Localized page dates and RFC 822 feed dates |
+| `src/locale.rs` | Site translations for generated text; English defaults |
 | `src/paths.rs` | Filename constants, naming helpers, relative-path rewriting |
 | `src/rss.rs` | RSS `<item>` generation |
 | `src/neocities.rs` | Neocities client, upload glue, API-key config |
@@ -53,8 +54,8 @@ A source cubata **must** contain:
 - `header.*` and `footer.*` — mandatory header and footer files
 - `style/style.css` — mandatory stylesheet
 
-Optional: `images/` (including `favicon.ico` or `favicon.png`), `posts/`, and
-`comments.js` at the source root.
+Optional: `images/` (including `favicon.ico` or `favicon.png`), `posts/`,
+`lang/` (translations; see Translation files), and `comments.js` at the source root.
 
 Rules:
 
@@ -69,6 +70,8 @@ Rules:
 - `comments.js` is not a page; page processing skips it. With `--comments`, it is
   copied to the build root; without the flag it is ignored. With the flag, a
   missing file warns but does not abort the build.
+- `lang/` is reserved for translations and is skipped by page traversal; it is
+  never copied into the build or uploaded.
 - Skip source and upload symlinks; reject links in asset roots, the required stylesheet,
   and generated destinations. Choose favicons only from regular source files.
 - Output is written to a sibling directory named after the source directory,
@@ -109,6 +112,22 @@ Page-level tags handled by `html::finalize_page`:
 - `<archive count="N" more="...">` — replaced by a `#postlistdiv` list;
   grouped by year when the page's filename base is `archive`.
 
+## Translation files
+
+- Generated text — page dates, post navigation, the “more posts” link,
+  `<html lang>`, and the feed language — defaults to English via
+  `Locale::english()`.
+- `--lang=<tag>` loads `lang/<tag>.json`. Tags are ASCII letters, digits, and
+  hyphens, matched exactly. `en` is built in and ignores `lang/en.json`.
+  `<rss-language>` still overrides the feed channel language.
+- JSON keys are PascalCase and optional: `Previous`, `Home`, `Next`,
+  `MorePosts`, `Months` (at most 12 entries). Missing labels and
+  missing/`null` month entries warn and use English while keeping the tag.
+- Any unknown key, wrong shape, malformed JSON, unreadable/missing file, more
+  than 12 months, or invalid tag warns and builds English with `lang="en"`.
+- `lang/` is reserved: skip it in page traversal and never copy or upload it.
+- Translation values are plain text and are HTML-escaped when inserted.
+
 ## Conventions
 
 - Top-level flows return `anyhow::Result`; per-file failures are printed and
@@ -132,8 +151,8 @@ Page-level tags handled by `html::finalize_page`:
   version when editing `src/markdown.rs`.
 - The favicon `<link>` is only emitted when `images/favicon.ico` or
   `images/favicon.png` exists, and points at the file that is there.
-- Page dates use Portuguese month names; RSS dates use English RFC 822 names
-  and a `+0000` suffix.
+- Page dates use the selected locale's month names (English by default); RSS
+  dates use English RFC 822 names and a `+0000` suffix.
 - `reqwest` uses `rustls-tls` (no OpenSSL); keep `default-features = false`.
 - Markdown is rendered with raw HTML enabled, so `<archive>` and the custom
   tags survive the Markdown pass and are only handled later, in `html.rs`.

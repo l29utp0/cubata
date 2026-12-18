@@ -1,19 +1,5 @@
 use time::{macros::format_description, Date, OffsetDateTime};
 
-const MONTHS: [&str; 12] = [
-    "janeiro",
-    "fevereiro",
-    "março",
-    "abril",
-    "maio",
-    "junho",
-    "julho",
-    "agosto",
-    "setembro",
-    "outubro",
-    "novembro",
-    "dezembro",
-];
 /// dd-MM-yyyy, strictly zero-padded (TryParseExact equivalent).
 pub fn parse_prefix(stem: &str) -> Option<Date> {
     let b = stem.as_bytes();
@@ -37,12 +23,12 @@ pub fn short(date: Date) -> String {
     )
 }
 
-/// "d MMMM yyyy" in pt-PT
-pub fn display(date: Date) -> String {
+/// "d MMMM yyyy" using the build's month names
+pub fn display(date: Date, months: &[String; 12]) -> String {
     format!(
         "{} {} {}",
         date.day(),
-        MONTHS[date.month() as usize - 1],
+        months[date.month() as usize - 1],
         date.year()
     )
 }
@@ -70,6 +56,7 @@ pub fn rss_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::locale::Locale;
 
     fn date(y: i32, m: u32, d: u32) -> Date {
         Date::from_calendar_date(y, time::Month::try_from(m as u8).unwrap(), d as u8).unwrap()
@@ -90,8 +77,9 @@ mod tests {
     #[test]
     fn formats_short_and_long_dates() {
         assert_eq!(short(date(2025, 10, 3)), "03-10-2025");
-        assert_eq!(display(date(2025, 10, 3)), "3 outubro 2025");
-        assert_eq!(display(date(2025, 12, 25)), "25 dezembro 2025");
+        let months = Locale::english().months;
+        assert_eq!(display(date(2025, 10, 3), &months), "3 October 2025");
+        assert_eq!(display(date(2025, 12, 25), &months), "25 December 2025");
     }
 
     #[test]
