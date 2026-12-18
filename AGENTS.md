@@ -179,3 +179,17 @@ Page-level tags handled by `html::finalize_page`:
 - Keep comrak 0.29 heading markup and reqwest 0.12 TLS configuration stable when
   updating dependencies. Their newer major versions need separate behavior review.
   The CLI/syntax-highlighter and HTML-parser default features are intentionally off.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in the repo's GitHub Issues, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five canonical triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
