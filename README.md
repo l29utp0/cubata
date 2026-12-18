@@ -255,6 +255,9 @@ invalid tag rejects the file (or tag) with a warning. A rejected Spanish file fa
 built-in Spanish; any other invalid file or tag builds in English, including
 `<html lang="en">`. A default build needs no `lang/` directory.
 
+The repository's sample site includes a Portuguese translation at
+`site/lang/pt.json`; run `cargo run -- site --lang=pt` to build it.
+
 ## Command line
 
 ```text
